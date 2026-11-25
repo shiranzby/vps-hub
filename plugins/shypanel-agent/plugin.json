@@ -1,0 +1,18 @@
+{
+  "id": "shypanel-agent",
+  "name": "探针监控 Agent",
+  "category": "monitor",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "轻量服务器指标上报探针（支持对接 shypanel / Cloudflare Worker 监控面板，零硬编码）",
+  "web_plugin": "shypanel-agent-web",
+  "systemd_service": "vps-hub-monitor-agent",
+  "backup_paths": ["/opt/vps-hub-monitor/config.json"],
+  "config_schema": [
+    { "key": "panel_url", "label": "监控面板地址", "type": "string", "default": "", "required": true, "placeholder": "https://monitor.example.com" },
+    { "key": "node_id", "label": "节点 ID", "type": "string", "default": "", "required": true },
+    { "key": "node_secret", "label": "上报密钥", "type": "password", "default": "", "required": true },
+    { "key": "interval_sec", "label": "上报间隔（秒）", "type": "int", "default": 5, "required": true },
+    { "key": "agent_download_url", "label": "Agent 二进制下载地址（可选）", "type": "string", "default": "", "help": "留空则使用内置轻量 Python3 上报器，填入官方二进制 URL 则自动下载运行" }
+  ]
+}

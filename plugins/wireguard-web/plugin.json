@@ -1,0 +1,16 @@
+{
+  "id": "wireguard-web",
+  "name": "WireGuard 对端管理页",
+  "category": "mesh",
+  "type": "web",
+  "version": "1.0.0",
+  "description": "实时查看 wg0 握手状态与收发流量，配合下方声明式表单管理客户端公钥",
+  "requires": ["panel-core", "wireguard"],
+  "target_service": "wireguard",
+  "menu": { "group": "组网与远程", "label": "WireGuard 隧道", "order": 40 },
+  "route": "/p/wireguard",
+  "ui": "ui/index.html",
+  "actions": {
+    "dump": "actions/dump.sh"
+  }
+}

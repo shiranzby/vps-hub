@@ -1,0 +1,16 @@
+{
+  "id": "speed-latency",
+  "name": "带宽测速与延迟采集",
+  "category": "probe",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "定时探测目标节点 ICMP/TCP 延迟与下载测速快照，供前端看板读取",
+  "web_plugin": "speed-latency-web",
+  "systemd_service": "vps-hub-probe.timer",
+  "backup_paths": ["/var/lib/vps-hub-probe/latest.json"],
+  "config_schema": [
+    { "key": "interval_min", "label": "定时采集间隔（分钟）", "type": "int", "default": 30, "required": true },
+    { "key": "targets", "label": "探测目标列表（每行一个 IP 或域名）", "type": "list", "default": ["223.5.5.5", "119.29.29.29", "1.1.1.1"], "help": "支持公网 IPv4/域名，用于测量多线路延迟与丢包" },
+    { "key": "speed_test_url", "label": "下载测速目标 URL（可选）", "type": "string", "default": "https://speed.cloudflare.com/__down?bytes=10000000" }
+  ]
+}

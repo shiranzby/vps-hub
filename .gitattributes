@@ -1,0 +1,7 @@
+*.sh text eol=lf
+*.py text eol=lf
+bin/vpsctl text eol=lf
+*.json text eol=lf
+*.go text eol=lf
+*.html text eol=lf
+*.md text eol=lf

@@ -1,0 +1,49 @@
+<div class="card">
+  <div class="card-hd">
+    <h2>线路延迟与带宽测速</h2>
+    <div style="display:flex;gap:8px">
+      <button class="btn sm ghost" onclick="slProbeNow(this)">立即测延迟</button>
+      <button class="btn sm" onclick="slSpeedNow(this)">测下行带宽</button>
+    </div>
+  </div>
+  <div id="sl-speed" style="margin-bottom:10px;font-size:13px;color:var(--muted)"></div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>探测目标</th><th>平均延迟</th><th>丢包率</th></tr></thead>
+      <tbody id="sl-rows"><tr><td colspan="3">正在读取…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+<script>
+function slRender(snap){
+  const tb = document.getElementById('sl-rows');
+  const list = (snap && snap.results) || [];
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="3">暂无快照，点击「立即测延迟」</td></tr>'; return; }
+  tb.innerHTML = list.map(x => `<tr>
+    <td class="mono">${window.vpsHub.esc(x.target)}</td>
+    <td class="mono">${x.avg_ms != null ? x.avg_ms.toFixed(1) + ' ms' : '超时'}</td>
+    <td class="mono">${x.loss_pct}%</td>
+  </tr>`).join('');
+}
+async function slLoad(){
+  try { const r = await window.vpsHub.action('speed-latency-web', 'snapshot'); slRender(r.data); }
+  catch (e) { document.getElementById('sl-rows').innerHTML = `<tr><td colspan="3">${window.vpsHub.esc(e.message)}</td></tr>`; }
+}
+async function slProbeNow(btn){
+  btn.disabled = true; window.vpsHub.toast('正在探测目标延迟…');
+  try { const r = await window.vpsHub.action('speed-latency-web', 'probe_now'); slRender(r.data); window.vpsHub.toast('延迟采集完成', 'ok'); }
+  catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+  finally { btn.disabled = false; }
+}
+async function slSpeedNow(btn){
+  btn.disabled = true; window.vpsHub.toast('正在测试下行带宽…');
+  try {
+    const r = await window.vpsHub.action('speed-latency-web', 'speed_now');
+    const d = r.data || {};
+    document.getElementById('sl-speed').textContent = `实测下行速度：${d.speed_mbps} Mbps（耗时 ${d.time_sec} s）`;
+    window.vpsHub.toast('带宽测速完成', 'ok');
+  } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+  finally { btn.disabled = false; }
+}
+slLoad();
+</script>

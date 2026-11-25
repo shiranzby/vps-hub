@@ -1,0 +1,16 @@
+{
+  "id": "rustdesk",
+  "name": "RustDesk 远程中继",
+  "category": "remote",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "自建 RustDesk hbbs / hbbr 中继服务器（支持强制中继与密钥认证）",
+  "web_plugin": "rustdesk-web",
+  "systemd_services": ["rustdesk-hbbs", "rustdesk-hbbr"],
+  "backup_paths": ["/opt/rustdesk/id_ed25519", "/opt/rustdesk/id_ed25519.pub"],
+  "config_schema": [
+    { "key": "relay_host", "label": "对外中继地址（域名或 IP，留空用主机域名/IPv4）", "type": "string", "default": "" },
+    { "key": "key_only", "label": "仅允许持有公钥的客户端连接 (-k _)", "type": "bool", "default": true },
+    { "key": "always_use_relay", "label": "强制走中继服务器 (ALWAYS_USE_RELAY=Y)", "type": "bool", "default": true }
+  ]
+}

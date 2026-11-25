@@ -1,0 +1,7 @@
+bin/vps-hub-panel
+core/panel-core/vps-hub-panel
+*.tar.gz
+*.bak
+*.tmp
+.DS_Store
+__pycache__/

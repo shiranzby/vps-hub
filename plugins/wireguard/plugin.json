@@ -1,0 +1,18 @@
+{
+  "id": "wireguard",
+  "name": "WireGuard 隧道",
+  "category": "mesh",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "内核级 WireGuard 组网服务端 (wg0)，低延迟直连内网设备",
+  "web_plugin": "wireguard-web",
+  "systemd_service": "wg-quick@wg0",
+  "backup_paths": ["/etc/wireguard"],
+  "config_schema": [
+    { "key": "address", "label": "服务端网段 (CIDR)", "type": "string", "default": "10.66.66.1/24", "required": true },
+    { "key": "listen_port", "label": "UDP 监听端口", "type": "int", "default": 51820, "required": true },
+    { "key": "private_key", "label": "服务端私钥（留空自动生成）", "type": "password", "default": "" },
+    { "key": "public_key", "label": "服务端公钥（自动生成）", "type": "string", "default": "" },
+    { "key": "peers_json", "label": "客户端对端列表 (JSON 数组)", "type": "textarea", "default": "[]", "help": "格式：[{\"name\":\"pc\",\"public_key\":\"...\",\"allowed_ips\":\"10.66.66.2/32\"}]" }
+  ]
+}

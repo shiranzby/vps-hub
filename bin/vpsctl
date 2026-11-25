@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# ============================================================================
+# vpsctl — vps-hub 插件管理、声明式配置同步与整机迁移 CLI
+# ============================================================================
+set -euo pipefail
+
+HUB_DIR="${VPS_HUB_DIR:-/opt/vps-hub}"
+STATE_DIR="${VPS_HUB_STATE_DIR:-/etc/vps-hub}"
+STATE_FILE="$STATE_DIR/vps.json"
+REGISTRY_FILE="$HUB_DIR/registry.json"
+HELPER_PY="$HUB_DIR/lib/state.py"
+
+die() { echo "[ERROR] $*" >&2; exit 1; }
+log() { printf '[vpsctl] %s\n' "$*"; }
+
+require_state() {
+  [[ -f "$STATE_FILE" ]] || die "未找到整机状态文件 $STATE_FILE，请先运行 install.sh 初始化底座"
+}
+
+plugin_dir() {
+  echo "$HUB_DIR/plugins/$1"
+}
+
+plugin_exists() {
+  [[ -f "$(plugin_dir "$1")/plugin.json" ]]
+}
+
+plugin_is_installed() {
+  python3 "$HELPER_PY" is-installed "$STATE_FILE" "$1"
+}
+
+cmd_list() {
+  python3 "$HELPER_PY" list "$REGISTRY_FILE" "$STATE_FILE" "$HUB_DIR/plugins"
+}
+
+cmd_status() {
+  require_state
+  python3 "$HELPER_PY" status "$STATE_FILE" "$HUB_DIR/plugins"
+}
+
+install_one() {
+  local pid="$1"
+  plugin_exists "$pid" || die "插件不存在: $pid"
+  local pdir
+  pdir="$(plugin_dir "$pid")"
+
+  # 先递归安装依赖（requires）
+  local reqs
+  reqs="$(python3 "$HELPER_PY" manifest-field "$pdir/plugin.json" requires)"
+  for dep in $reqs; do
+    if ! plugin_is_installed "$dep"; then
+      log "自动安装依赖插件: $dep (被 $pid 依赖)"
+      install_one "$dep"
+    fi
+  done
+
+  # 初始化该插件默认配置到 vps.json（若已存在则保留用户自定义值并补齐新增字段）
+  python3 "$HELPER_PY" ensure-plugin-config "$STATE_FILE" "$pdir/plugin.json"
+
+  log "安装插件: $pid"
+  if [[ -x "$pdir/install.sh" ]]; then
+    VPS_HUB_DIR="$HUB_DIR" VPS_HUB_STATE_FILE="$STATE_FILE" bash "$pdir/install.sh" "$STATE_FILE"
+  fi
+  if [[ -x "$pdir/apply.sh" ]]; then
+    VPS_HUB_DIR="$HUB_DIR" VPS_HUB_STATE_FILE="$STATE_FILE" bash "$pdir/apply.sh" "$STATE_FILE"
+  fi
+
+  python3 "$HELPER_PY" mark-installed "$STATE_FILE" "$pdir/plugin.json"
+  log "插件安装完成: $pid"
+}
+
+cmd_install() {
+  require_state
+  local with_web=0
+  local targets=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --with-web) with_web=1; shift ;;
+      *) targets+=("$1"); shift ;;
+    esac
+  done
+  [[ ${#targets[@]} -gt 0 ]] || die "用法: vpsctl install [--with-web] <plugin-id> [...]"
+
+  for pid in "${targets[@]}"; do
+    install_one "$pid"
+    if [[ "$with_web" -eq 1 ]]; then
+      local web_id
+      web_id="$(python3 "$HELPER_PY" manifest-field "$(plugin_dir "$pid")/plugin.json" web_plugin)"
+      if [[ -n "$web_id" ]] && plugin_exists "$web_id"; then
+        log "自动附带安装配套前端插件: $web_id"
+        install_one "$web_id"
+      fi
+    fi
+  done
+}
+
+cmd_remove() {
+  require_state
+  [[ $# -gt 0 ]] || die "用法: vpsctl remove <plugin-id> [...]"
+  for pid in "$@"; do
+    plugin_exists "$pid" || die "插件不存在: $pid"
+    local pdir
+    pdir="$(plugin_dir "$pid")"
+    # 若存在已安装的配套 -web 插件，一并提示或先卸载
+    local web_id
+    web_id="$(python3 "$HELPER_PY" manifest-field "$pdir/plugin.json" web_plugin)"
+    if [[ -n "$web_id" ]] && plugin_is_installed "$web_id"; then
+      log "自动同步卸载配套前端插件: $web_id"
+      cmd_remove "$web_id"
+    fi
+    log "卸载插件: $pid"
+    if [[ -x "$pdir/uninstall.sh" ]]; then
+      VPS_HUB_DIR="$HUB_DIR" VPS_HUB_STATE_FILE="$STATE_FILE" bash "$pdir/uninstall.sh" "$STATE_FILE" || true
+    fi
+    python3 "$HELPER_PY" mark-removed "$STATE_FILE" "$pid"
+    log "插件已卸载: $pid"
+  done
+}
+
+cmd_apply() {
+  require_state
+  local targets=()
+  if [[ "${1:-}" == "--all" || $# -eq 0 ]]; then
+    mapfile -t targets < <(python3 "$HELPER_PY" installed-ids "$STATE_FILE")
+  else
+    targets=("$@")
+  fi
+  for pid in "${targets[@]}"; do
+    [[ -n "$pid" ]] || continue
+    local pdir
+    pdir="$(plugin_dir "$pid")"
+    if [[ -x "$pdir/apply.sh" ]]; then
+      log "同步声明式配置 -> $pid"
+      VPS_HUB_DIR="$HUB_DIR" VPS_HUB_STATE_FILE="$STATE_FILE" bash "$pdir/apply.sh" "$STATE_FILE"
+    fi
+  done
+}
+
+cmd_config() {
+  require_state
+  local action="${1:-}"
+  shift || true
+  case "$action" in
+    get)
+      python3 "$HELPER_PY" config-get "$STATE_FILE" "${1:-}"
+      ;;
+    set)
+      [[ $# -ge 3 ]] || die "用法: vpsctl config set <plugin-id|host> <key> <value>"
+      python3 "$HELPER_PY" config-set "$STATE_FILE" "$1" "$2" "$3"
+      if [[ "$1" != "host" ]]; then
+        cmd_apply "$1"
+      fi
+      ;;
+    *)
+      die "用法: vpsctl config get [plugin-id] | vpsctl config set <plugin-id|host> <key> <value>"
+      ;;
+  esac
+}
+
+cmd_export() {
+  require_state
+  local out="${1:-/root/vps-hub-backup-$(date +%Y%m%d-%H%M%S).tar.gz}"
+  python3 "$HELPER_PY" export-bundle "$STATE_FILE" "$HUB_DIR/plugins" "$out"
+  log "整机迁移备份已导出: $out"
+}
+
+cmd_restore() {
+  local archive="${1:-}"
+  [[ -f "$archive" ]] || die "备份文件不存在: $archive"
+  mkdir -p "$STATE_DIR" "$STATE_DIR/backups"
+  if [[ -f "$STATE_FILE" ]]; then
+    cp -f "$STATE_FILE" "$STATE_DIR/backups/vps.json.pre-restore-$(date +%s)"
+  fi
+  log "解包整机状态与插件持久化数据..."
+  python3 "$HELPER_PY" restore-bundle "$archive" "$STATE_FILE"
+
+  log "按 vps.json 声明清单依次安装并同步所有插件..."
+  local ordered
+  mapfile -t ordered < <(python3 "$HELPER_PY" restore-order "$STATE_FILE" "$HUB_DIR/plugins")
+  for pid in "${ordered[@]}"; do
+    [[ -n "$pid" ]] || continue
+    if plugin_exists "$pid"; then
+      install_one "$pid"
+    else
+      echo "[WARN] 跳过未知插件: $pid" >&2
+    fi
+  done
+  log "检查并同步域名 / HTTPS 证书 / Nginx 基础设施..."
+  python3 "$HUB_DIR/lib/infra.py" sync "$STATE_FILE" || true
+  log "整机恢复完成！"
+}
+
+cmd_infra() {
+  require_state
+  local op="${1:-check}"
+  case "$op" in
+    check|dns|cert|nginx|sync|render-nginx)
+      python3 "$HUB_DIR/lib/infra.py" "$op" "$STATE_FILE"
+      ;;
+    *)
+      die "用法: vpsctl infra <check|dns|cert|nginx|sync|render-nginx>"
+      ;;
+  esac
+}
+
+cmd_self_update() {
+  [[ -d "$HUB_DIR/.git" ]] || die "$HUB_DIR 不是 git 仓库，无法 self-update"
+  local branch
+  branch="$(python3 "$HELPER_PY" repo-branch "$STATE_FILE")"
+  git -C "$HUB_DIR" fetch --depth 1 origin "${branch:-main}"
+  git -C "$HUB_DIR" reset --hard "origin/${branch:-main}"
+  chmod +x "$HUB_DIR/bin/vpsctl" "$HUB_DIR/install.sh"
+  find "$HUB_DIR/plugins" -type f -name "*.sh" -exec chmod +x {} + 2>/dev/null || true
+  log "已更新至最新版本 (${branch:-main})"
+}
+
+usage() {
+  cat <<'EOF'
+vpsctl — vps-hub 插件化 VPS 管理器
+
+命令:
+  vpsctl list                                  列出仓库所有插件与当前安装状态
+  vpsctl status                                查看已安装插件与 systemd 运行状态
+  vpsctl install [--with-web] <id...>          安装插件（加 --with-web 自动装配套前端页）
+  vpsctl remove <id...>                        卸载插件（自动联动卸载配套 -web 插件）
+  vpsctl apply [--all | <id...>]               按 /etc/vps-hub/vps.json 同步底层服务配置
+  vpsctl infra <check|dns|cert|nginx|sync>     同步域名 DNS、HTTPS 证书与 Nginx 反向代理
+  vpsctl config get [plugin-id]                读取声明式配置（全量或单插件）
+  vpsctl config set <plugin-id|host> <k> <v>   修改配置并立即应用同步
+  vpsctl export [output.tar.gz]                打包 vps.json 与各插件声明的备份数据
+  vpsctl restore <backup.tar.gz>               在新 VPS 上从备份一键还原全部插件与配置
+  vpsctl self-update                           从 Git 仓库拉取最新插件与底座脚本
+EOF
+}
+
+cmd="${1:-help}"
+shift || true
+case "$cmd" in
+  list)        cmd_list "$@" ;;
+  status)      cmd_status "$@" ;;
+  install)     cmd_install "$@" ;;
+  remove|rm)   cmd_remove "$@" ;;
+  apply)       cmd_apply "$@" ;;
+  infra)       cmd_infra "$@" ;;
+  config)      cmd_config "$@" ;;
+  export)      cmd_export "$@" ;;
+  restore)     cmd_restore "$@" ;;
+  self-update) cmd_self_update "$@" ;;
+  -h|--help|help) usage ;;
+  *) die "未知命令: $cmd（运行 vpsctl help 查看帮助）" ;;
+esac

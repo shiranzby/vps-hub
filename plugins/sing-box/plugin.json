@@ -1,0 +1,24 @@
+{
+  "id": "sing-box",
+  "name": "sing-box 多协议代理",
+  "category": "proxy",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "VLESS Reality + Hysteria2 多协议代理服务端（支持小内存限额）",
+  "web_plugin": "sing-box-web",
+  "systemd_service": "sing-box",
+  "backup_paths": ["/etc/sing-box"],
+  "config_schema": [
+    { "key": "node_name", "label": "节点显示名称", "type": "string", "default": "VPS-Node", "required": true },
+    { "key": "node_host", "label": "对外连接地址（域名或 IP，留空用主机 IPv4）", "type": "string", "default": "" },
+    { "key": "vless_port", "label": "VLESS Reality 端口", "type": "int", "default": 443, "required": true },
+    { "key": "hy2_port", "label": "Hysteria2 UDP 端口", "type": "int", "default": 9501, "required": true },
+    { "key": "sni", "label": "Reality 伪装 SNI", "type": "string", "default": "www.apple.com", "required": true },
+    { "key": "uuid", "label": "用户 UUID（留空安装时自动生成）", "type": "string", "default": "" },
+    { "key": "reality_private_key", "label": "Reality 私钥（自动生成）", "type": "password", "default": "" },
+    { "key": "reality_public_key", "label": "Reality 公钥（自动生成）", "type": "string", "default": "" },
+    { "key": "reality_short_id", "label": "Reality ShortID（自动生成）", "type": "string", "default": "" },
+    { "key": "hy2_password", "label": "Hysteria2 密码（自动生成）", "type": "password", "default": "" },
+    { "key": "hy2_obfs", "label": "Hysteria2 Salamander 混淆密钥", "type": "password", "default": "" }
+  ]
+}

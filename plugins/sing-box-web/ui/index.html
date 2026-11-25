@@ -1,0 +1,26 @@
+<div class="card">
+  <div class="card-hd">
+    <h2>节点分享链接（实时根据 vps.json 生成）</h2>
+    <button class="btn sm ghost" onclick="sbLoadUris()">刷新链接</button>
+  </div>
+  <div id="sb-uris" style="display:flex;flex-direction:column;gap:10px;font-size:13px;color:var(--muted)">正在读取…</div>
+</div>
+<script>
+async function sbLoadUris(){
+  const box = document.getElementById('sb-uris');
+  try {
+    const r = await window.vpsHub.action('sing-box-web', 'uris');
+    const d = r.data || {};
+    const row = (lbl, val) => `
+      <div class="field">
+        <label>${window.vpsHub.esc(lbl)}</label>
+        <div style="display:flex;gap:8px">
+          <input class="inp mono" readonly value="${window.vpsHub.esc(val||'')}">
+          <button class="btn sm ghost" onclick="navigator.clipboard.writeText('${window.vpsHub.esc(val||'')}').then(()=>window.vpsHub.toast('已复制','ok'))">复制</button>
+        </div>
+      </div>`;
+    box.innerHTML = row('VLESS + Reality', d.vless_reality) + row('Hysteria2 (UDP)', d.hysteria2);
+  } catch (e) { box.textContent = '读取失败: ' + e.message; }
+}
+sbLoadUris();
+</script>

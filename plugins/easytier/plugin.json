@@ -1,0 +1,21 @@
+{
+  "id": "easytier",
+  "name": "EasyTier 异地组网",
+  "category": "mesh",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "EasyTier P2P/Relay 异地组网服务端（适配串流、远程桌面与移动端互联）",
+  "web_plugin": "easytier-web",
+  "systemd_service": "easytier",
+  "backup_paths": ["/opt/easytier/config.toml"],
+  "config_schema": [
+    { "key": "hostname", "label": "服务端节点名", "type": "string", "default": "vps-et", "required": true },
+    { "key": "ipv4", "label": "服务端虚拟 IP", "type": "string", "default": "10.88.88.1", "required": true },
+    { "key": "network_name", "label": "组网名称", "type": "string", "default": "my-mesh", "required": true },
+    { "key": "network_secret", "label": "组网密钥", "type": "password", "default": "", "help": "留空安装时自动生成" },
+    { "key": "port", "label": "监听端口 (TCP/UDP)", "type": "int", "default": 11010, "required": true },
+    { "key": "ws_port", "label": "WebSocket 端口", "type": "int", "default": 11012, "required": true },
+    { "key": "enable_kcp_proxy", "label": "启用 KCP 代理加速", "type": "bool", "default": false, "help": "建议默认关闭，避免部分 NAT/WiFi 下 Ping 通但 TCP 超时" },
+    { "key": "relay_all_peer_rpc", "label": "允许中继所有节点 RPC", "type": "bool", "default": true }
+  ]
+}

@@ -1,0 +1,66 @@
+<div class="card">
+  <div class="card-hd">
+    <div>
+      <h2>域名隧道列表（零中断 API 热更新）</h2>
+      <div style="font-size:12px;color:var(--muted)" id="nps-domains">正在动态发现 Nginx 分流域名…</div>
+    </div>
+    <button class="btn sm ghost" onclick="npsLoad()">刷新隧道</button>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>公网域名</th><th>内网目标</th><th>协议</th><th>备注</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="nps-rows"><tr><td colspan="7">正在读取…</td></tr></tbody>
+    </table>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:12px">
+    <input class="inp mono" id="nh-cid" placeholder="客户端ID (如 2)" value="2">
+    <input class="inp mono" id="nh-host" placeholder="公网域名 (如 op.example.com)">
+    <input class="inp mono" id="nh-target" placeholder="目标 (如 127.0.0.1:5244)">
+    <input class="inp" id="nh-remark" placeholder="备注">
+    <button class="btn sm" onclick="npsAdd()">热更新新增隧道</button>
+  </div>
+</div>
+<script>
+async function npsLoad(){
+  const tb = document.getElementById('nps-rows');
+  const dm = document.getElementById('nps-domains');
+  try {
+    const r = await window.vpsHub.action('nps-web', 'list');
+    const d = r.data || {};
+    dm.textContent = 'Nginx 9403 已自动发现分流域名：' + ((d.allowed_domains || []).join('、') || '无');
+    const list = d.tunnels || [];
+    if (!list.length) { tb.innerHTML = '<tr><td colspan="7">暂无域名隧道</td></tr>'; return; }
+    tb.innerHTML = list.map(t => `<tr>
+      <td class="mono">${t.id}</td>
+      <td class="mono">${window.vpsHub.esc(t.host)}</td>
+      <td class="mono">${window.vpsHub.esc(t.target)}</td>
+      <td>${window.vpsHub.esc(t.scheme)}</td>
+      <td>${window.vpsHub.esc(t.remark)}</td>
+      <td><span class="tag ${t.online && t.enabled ? 'ok' : 'muted'}">${t.enabled ? (t.online ? '在线' : '离线') : '停用'}</span></td>
+      <td><button class="btn sm danger" onclick="npsDel(${t.id})">删除</button></td>
+    </tr>`).join('');
+  } catch (e) { tb.innerHTML = `<tr><td colspan="7">读取失败: ${window.vpsHub.esc(e.message)}</td></tr>`; }
+}
+async function npsAdd(){
+  try {
+    await window.vpsHub.action('nps-web', 'save_host', {
+      client_id: Number(document.getElementById('nh-cid').value) || 1,
+      host: document.getElementById('nh-host').value.trim(),
+      target: document.getElementById('nh-target').value.trim(),
+      remark: document.getElementById('nh-remark').value.trim(),
+      scheme: 'http', location: '/'
+    });
+    window.vpsHub.toast('隧道已热更新生效（未重启 NPS）', 'ok');
+    npsLoad();
+  } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+}
+async function npsDel(id){
+  if (!confirm('确定删除隧道 #' + id + ' 吗？')) return;
+  try {
+    await window.vpsHub.action('nps-web', 'delete_host', { id });
+    window.vpsHub.toast('已删除', 'ok');
+    npsLoad();
+  } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+}
+npsLoad();
+</script>

@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "name": "vps-hub",
+  "description": "插件化、声明式、零硬编码的轻量级 VPS 服务与 Web 面板套件仓库",
+  "plugins": [
+    {
+      "id": "panel-core",
+      "name": "Web 管理面板底座",
+      "category": "core",
+      "type": "core",
+      "version": "1.0.0",
+      "description": "极简 Go 单二进制面板底座：动态加载 *-web 插件、双向同步 vps.json、支持整机导出迁移"
+    },
+    {
+      "id": "sing-box",
+      "name": "sing-box 多协议代理",
+      "category": "proxy",
+      "type": "service",
+      "version": "1.0.0",
+      "web_plugin": "sing-box-web",
+      "description": "VLESS Reality + Hysteria2 多协议代理服务端（支持小内存限额）"
+    },
+    {
+      "id": "sing-box-web",
+      "name": "sing-box 订阅与配置页",
+      "category": "proxy",
+      "type": "web",
+      "version": "1.0.0",
+      "requires": ["panel-core", "sing-box"],
+      "description": "可视化编辑节点参数、自动生成 Clash/sing-box/URI 订阅链接"
+    },
+    {
+      "id": "nps",
+      "name": "NPS 内网穿透服务端",
+      "category": "tunnel",
+      "type": "service",
+      "version": "1.0.0",
+      "web_plugin": "nps-web",
+      "description": "NPS KCP/TCP 内网穿透服务端（9502 桥接 / 9402 管理 / 9403 HTTP 汇聚）"
+    },
+    {
+      "id": "nps-web",
+      "name": "NPS 隧道热更新面板",
+      "category": "tunnel",
+      "type": "web",
+      "version": "1.0.0",
+      "requires": ["panel-core", "nps"],
+      "description": "零硬编码动态发现 Cloudflare/证书/Nginx，通过 NPS API 零中断热更新域名隧道"
+    },
+    {
+      "id": "easytier",
+      "name": "EasyTier 异地组网",
+      "category": "mesh",
+      "type": "service",
+      "version": "1.0.0",
+      "web_plugin": "easytier-web",
+      "description": "EasyTier P2P/Relay 异地组网服务端（适配串流、远程桌面与手机/平板互联）"
+    },
+    {
+      "id": "easytier-web",
+      "name": "EasyTier 节点监控页",
+      "category": "mesh",
+      "type": "web",
+      "version": "1.0.0",
+      "requires": ["panel-core", "easytier"],
+      "description": "实时查看节点 P2P/Relay 状态、延迟与 NAT 类型，在线修改组网配置"
+    },
+    {
+      "id": "rustdesk",
+      "name": "RustDesk 远程中继",
+      "category": "remote",
+      "type": "service",
+      "version": "1.0.0",
+      "web_plugin": "rustdesk-web",
+      "description": "自建 RustDesk hbbs / hbbr 中继服务器（支持强制中继与公钥管理）"
+    },
+    {
+      "id": "rustdesk-web",
+      "name": "RustDesk 连接配置页",
+      "category": "remote",
+      "type": "web",
+      "version": "1.0.0",
+      "requires": ["panel-core", "rustdesk"],
+      "description": "实时读取本机公钥与 ID/中继地址，一键复制客户端配置并启停服务"
+    },
+    {
+      "id": "wireguard",
+      "name": "WireGuard 隧道",
+      "category": "mesh",
+      "type": "service",
+      "version": "1.0.0",
+      "web_plugin": "wireguard-web",
+      "description": "内核级 WireGuard 组网服务端（wg0），低延迟直连内网"
+    },
+    {
+      "id": "wireguard-web",
+      "name": "WireGuard 对端管理页",
+      "category": "mesh",
+      "type": "web",
+      "version": "1.0.0",
+      "requires": ["panel-core", "wireguard"],
+      "description": "查看 wg0 握手状态与流量，管理客户端公钥并生成标准配置"
+    },
+    {
+      "id": "shypanel-agent",
+      "name": "探针监控 Agent",
+      "category": "monitor",
+      "type": "service",
+      "version": "1.0.0",
+      "web_plugin": "shypanel-agent-web",
+      "description": "轻量服务器状态上报探针（支持对接 shypanel / 自定义 Cloudflare 监控面板）"
+    },
+    {
+      "id": "shypanel-agent-web",
+      "name": "探针状态与配置页",
+      "category": "monitor",
+      "type": "web",
+      "version": "1.0.0",
+      "requires": ["panel-core", "shypanel-agent"],
+      "description": "管理探针上报地址、Node ID 与密钥，实时查看上报运行状态"
+    },
+    {
+      "id": "speed-latency",
+      "name": "带宽测速与延迟采集",
+      "category": "probe",
+      "type": "service",
+      "version": "1.0.0",
+      "web_plugin": "speed-latency-web",
+      "description": "定时采集三网/节点延迟与带宽快照，提供零依赖测速接口"
+    },
+    {
+      "id": "speed-latency-web",
+      "name": "测速与延迟看板页",
+      "category": "probe",
+      "type": "web",
+      "version": "1.0.0",
+      "requires": ["panel-core", "speed-latency"],
+      "description": "在线触发测速与延迟采集，查看历史延迟趋势与丢包率"
+    }
+  ]
+}

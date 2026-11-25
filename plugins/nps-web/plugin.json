@@ -1,0 +1,18 @@
+{
+  "id": "nps-web",
+  "name": "NPS 隧道热更新面板",
+  "category": "tunnel",
+  "type": "web",
+  "version": "1.0.0",
+  "description": "动态发现 Nginx 9403 分流域名，通过 NPS 本地 API 零中断热更新域名隧道（不重启 KCP）",
+  "requires": ["panel-core", "nps"],
+  "target_service": "nps",
+  "menu": { "group": "内网穿透", "label": "NPS 隧道", "order": 20 },
+  "route": "/p/nps",
+  "ui": "ui/index.html",
+  "actions": {
+    "list": "actions/list.sh",
+    "save_host": "actions/save_host.sh",
+    "delete_host": "actions/delete_host.sh"
+  }
+}

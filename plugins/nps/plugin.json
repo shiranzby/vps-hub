@@ -1,0 +1,20 @@
+{
+  "id": "nps",
+  "name": "NPS 内网穿透服务端",
+  "category": "tunnel",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "NPS KCP/TCP 内网穿透服务端（9502 桥接 / 9402 管理 / 9403 HTTP 汇聚）",
+  "web_plugin": "nps-web",
+  "systemd_service": "nps",
+  "backup_paths": ["/opt/nps/conf"],
+  "config_schema": [
+    { "key": "bridge_type", "label": "桥接协议", "type": "select", "default": "kcp", "options": ["kcp", "tcp"], "required": true },
+    { "key": "bridge_port", "label": "客户端桥接端口", "type": "int", "default": 9502, "required": true },
+    { "key": "http_proxy_port", "label": "HTTP 汇聚端口（本机）", "type": "int", "default": 9403, "required": true },
+    { "key": "web_port", "label": "管理后台端口（仅监听 127.0.0.1）", "type": "int", "default": 9402, "required": true },
+    { "key": "web_username", "label": "管理后台账号", "type": "string", "default": "admin", "required": true },
+    { "key": "web_password", "label": "管理后台密码", "type": "password", "default": "", "help": "留空安装时自动生成随机密码" },
+    { "key": "disconnect_timeout", "label": "客户端断线超时（秒）", "type": "int", "default": 300, "required": true }
+  ]
+}

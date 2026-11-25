@@ -1,0 +1,16 @@
+{
+  "id": "shypanel-agent-web",
+  "name": "探针状态与配置页",
+  "category": "monitor",
+  "type": "web",
+  "version": "1.0.0",
+  "description": "查看探针上报日志与运行状态，在线修改上报面板地址与密钥",
+  "requires": ["panel-core", "shypanel-agent"],
+  "target_service": "shypanel-agent",
+  "menu": { "group": "监控与测速", "label": "探针监控", "order": 50 },
+  "route": "/p/shypanel-agent",
+  "ui": "ui/index.html",
+  "actions": {
+    "logs": "actions/logs.sh"
+  }
+}

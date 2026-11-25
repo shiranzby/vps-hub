@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "repo": {
+    "url": "https://github.com/shiranzby/vps-hub.git",
+    "branch": "main"
+  },
+  "host": {
+    "name": "vps-node-01",
+    "domain": "vps.example.com",
+    "ipv4": "203.0.113.10",
+    "ipv6": "",
+    "memory_profile": "tiny",
+    "nginx_sites_dir": "/etc/nginx/sites-enabled",
+    "certs_dir": "/etc/letsencrypt/live",
+    "secrets_dir": "/root/.secrets"
+  },
+  "infra": {
+    "domains": [
+      {
+        "domain": "vps.example.com",
+        "wildcard": true,
+        "cert_name": "vps-main",
+        "cf_ini": "/root/.secrets/cloudflare.ini",
+        "routes": [
+          { "host": "vps.example.com", "upstream": "127.0.0.1:9506", "websocket": true },
+          { "host": "nps.vps.example.com", "upstream": "127.0.0.1:9402", "websocket": true },
+          { "host": "*.vps.example.com", "upstream": "127.0.0.1:9403", "websocket": true }
+        ]
+      },
+      {
+        "domain": "nas.example.org",
+        "wildcard": true,
+        "cert_name": "nas-org",
+        "cf_ini": "/root/.secrets/cloudflare-second.ini",
+        "routes": [
+          { "host": "nas.example.org *.nas.example.org", "upstream": "127.0.0.1:9403", "websocket": true }
+        ]
+      }
+    ],
+    "dns_sync": {
+      "enabled": true,
+      "proxied": false,
+      "sync_ipv6": false
+    },
+    "extra_backup_paths": [
+      "/etc/nginx/sites-available",
+      "/etc/nginx/sites-enabled",
+      "/etc/letsencrypt/renewal",
+      "/etc/letsencrypt/archive"
+    ]
+  },
+  "installed": {
+    "panel-core": {
+      "version": "1.0.0",
+      "type": "core",
+      "enabled": true,
+      "config": {
+        "listen": "127.0.0.1:9506",
+        "admin_user": "admin",
+        "admin_password": "change-me-strong-password",
+        "session_secret": ""
+      }
+    },
+    "sing-box": {
+      "version": "1.0.0",
+      "type": "service",
+      "enabled": true,
+      "config": {
+        "node_name": "VPS-Node-01",
+        "node_host": "vps.example.com",
+        "vless_port": 8443,
+        "hy2_port": 9501,
+        "sni": "www.apple.com",
+        "uuid": "",
+        "reality_private_key": "",
+        "reality_public_key": "",
+        "reality_short_id": "",
+        "hy2_password": "",
+        "hy2_obfs": ""
+      }
+    },
+    "sing-box-web": { "version": "1.0.0", "type": "web", "enabled": true, "config": {} },
+    "nps": {
+      "version": "1.0.0",
+      "type": "service",
+      "enabled": true,
+      "config": {
+        "bridge_type": "kcp",
+        "bridge_port": 9502,
+        "http_proxy_port": 9403,
+        "web_port": 9402,
+        "web_username": "admin",
+        "web_password": "change-me-nps-password",
+        "disconnect_timeout": 300
+      }
+    },
+    "nps-web": { "version": "1.0.0", "type": "web", "enabled": true, "config": {} },
+    "easytier": {
+      "version": "1.0.0",
+      "type": "service",
+      "enabled": true,
+      "config": {
+        "hostname": "vps-et",
+        "ipv4": "10.88.88.1",
+        "network_name": "my-mesh",
+        "network_secret": "change-me-mesh-secret",
+        "port": 11010,
+        "ws_port": 11012,
+        "enable_kcp_proxy": false,
+        "relay_all_peer_rpc": true
+      }
+    },
+    "easytier-web": { "version": "1.0.0", "type": "web", "enabled": true, "config": {} }
+  }
+}
