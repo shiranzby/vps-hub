@@ -1,66 +1,368 @@
 <div class="card">
   <div class="card-hd">
     <div>
-      <h2>域名隧道列表（零中断 API 热更新）</h2>
-      <div style="font-size:12px;color:var(--muted)" id="nps-domains">正在动态发现 Nginx 分流域名…</div>
+      <h2>NPS 客户端（NPC）与连接配置</h2>
+      <div style="font-size:12px;color:var(--muted)" id="nps-srv-meta">正在读取 NPS 服务端状态…</div>
     </div>
-    <button class="btn sm ghost" onclick="npsLoad()">刷新隧道</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn sm ghost" onclick="npsLoad()">刷新全部</button>
+      <button class="btn sm danger" onclick="npsRestart()">重启 NPS</button>
+    </div>
   </div>
   <div class="tbl-wrap">
     <table>
-      <thead><tr><th>ID</th><th>公网域名</th><th>内网目标</th><th>协议</th><th>备注</th><th>状态</th><th>操作</th></tr></thead>
-      <tbody id="nps-rows"><tr><td colspan="7">正在读取…</td></tr></tbody>
+      <thead><tr><th>ID</th><th>备注</th><th>验证密钥 (vkey)</th><th>连接数</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="nps-client-rows"><tr><td colspan="6">正在读取…</td></tr></tbody>
+    </table>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:12px">
+    <input class="inp" id="nc-remark" placeholder="客户端备注 (如 NAS / HomePC)">
+    <input class="inp mono" id="nc-vkey" placeholder="自定义 vkey（留空自动生成）">
+    <button class="btn sm" onclick="npsAddClient()">新增 NPC 客户端</button>
+  </div>
+</div>
+
+<div class="card" id="npc-gen-card" style="display:none">
+  <div class="card-hd">
+    <div>
+      <h2 id="npc-gen-title">NPC 客户端一键接入配置</h2>
+      <div style="font-size:12px;color:var(--muted)">支持新 VPS 首次部署及群晖 NAS / Linux / Docker / Windows 一键迁移切换</div>
+    </div>
+    <button class="btn sm ghost" onclick="document.getElementById('npc-gen-card').style.display='none'">收起</button>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px">
+    <input class="inp mono" id="ng-host" placeholder="服务端域名或 IP" oninput="npcRenderSnippets()">
+    <input class="inp mono" id="ng-port" placeholder="桥接端口 (9502)" oninput="npcRenderSnippets()">
+    <select class="inp" id="ng-type" onchange="npcRenderSnippets()">
+      <option value="kcp">KCP (UDP 推荐)</option>
+      <option value="tcp">TCP</option>
+    </select>
+    <input class="inp mono" id="ng-timeout" placeholder="断线超时秒 (6)" value="6" oninput="npcRenderSnippets()">
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+    <button class="btn sm" id="ntab-nas" onclick="npcTab('nas')">群晖 NAS / Docker</button>
+    <button class="btn sm ghost" id="ntab-linux" onclick="npcTab('linux')">Linux systemd 一键安装</button>
+    <button class="btn sm ghost" id="ntab-cli" onclick="npcTab('cli')">命令行直连</button>
+    <button class="btn sm ghost" id="ntab-win" onclick="npcTab('win')">Windows PowerShell</button>
+    <button class="btn sm ghost" style="margin-left:auto" onclick="npcCopySnippet()">复制当前配置</button>
+  </div>
+  <pre id="npc-snippet" class="mono" style="margin:0;padding:12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);overflow:auto;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-all"></pre>
+</div>
+
+<div class="card">
+  <div class="card-hd">
+    <div>
+      <h2>域名隧道列表（HTTP/HTTPS 零中断热更新）</h2>
+      <div style="font-size:12px;color:var(--muted)" id="nps-domains">正在动态发现 Nginx 分流域名…</div>
+    </div>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>客户端</th><th>公网域名</th><th>内网目标</th><th>协议</th><th>备注</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="nps-rows"><tr><td colspan="8">正在读取…</td></tr></tbody>
     </table>
   </div>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:12px">
-    <input class="inp mono" id="nh-cid" placeholder="客户端ID (如 2)" value="2">
+    <select class="inp" id="nh-cid"></select>
     <input class="inp mono" id="nh-host" placeholder="公网域名 (如 op.example.com)">
     <input class="inp mono" id="nh-target" placeholder="目标 (如 127.0.0.1:5244)">
+    <select class="inp" id="nh-scheme">
+      <option value="http">http</option>
+      <option value="https">https</option>
+    </select>
     <input class="inp" id="nh-remark" placeholder="备注">
-    <button class="btn sm" onclick="npsAdd()">热更新新增隧道</button>
+    <button class="btn sm" onclick="npsAddHost()">热更新新增域名隧道</button>
   </div>
 </div>
+
+<div class="card">
+  <div class="card-hd">
+    <div>
+      <h2>端口转发隧道（TCP / UDP / SOCKS5 零中断热更新）</h2>
+      <div style="font-size:12px;color:var(--muted)">用于 SSH、RDP、游戏联机或私有 TCP/UDP 端口穿透</div>
+    </div>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>客户端</th><th>类型</th><th>公网端口</th><th>内网目标</th><th>备注</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody id="nps-task-rows"><tr><td colspan="8">正在读取…</td></tr></tbody>
+    </table>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:12px">
+    <select class="inp" id="nt-cid"></select>
+    <select class="inp" id="nt-mode">
+      <option value="tcp">TCP</option>
+      <option value="udp">UDP</option>
+      <option value="socks5">SOCKS5</option>
+    </select>
+    <input class="inp mono" id="nt-port" placeholder="公网端口 (如 22022)">
+    <input class="inp mono" id="nt-target" placeholder="内网目标 (如 127.0.0.1:22)">
+    <input class="inp" id="nt-remark" placeholder="备注">
+    <button class="btn sm" onclick="npsAddTask()">热更新新增端口隧道</button>
+  </div>
+</div>
+
 <script>
+const npsState = { server: {}, clients: [], curClient: null, curTab: 'nas' };
+
+function npsCopyText(text, okMsg){
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => window.vpsHub.toast(okMsg || '已复制', 'ok')).catch(() => npsCopyFallback(text, okMsg));
+  } else {
+    npsCopyFallback(text, okMsg);
+  }
+}
+function npsCopyFallback(text, okMsg){
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+  window.vpsHub.toast(okMsg || '已复制', 'ok');
+}
+
+function npsPopulateClientSelects(){
+  const list = npsState.clients || [];
+  const opts = list.length
+    ? list.map(c => `<option value="${c.id}">#${c.id} ${window.vpsHub.esc(c.remark || '未命名')}</option>`).join('')
+    : '<option value="1">请先新增客户端</option>';
+  document.getElementById('nh-cid').innerHTML = opts;
+  document.getElementById('nt-cid').innerHTML = opts;
+}
+
 async function npsLoad(){
-  const tb = document.getElementById('nps-rows');
+  const ctb = document.getElementById('nps-client-rows');
+  const htb = document.getElementById('nps-rows');
+  const ttb = document.getElementById('nps-task-rows');
   const dm = document.getElementById('nps-domains');
+  const meta = document.getElementById('nps-srv-meta');
   try {
     const r = await window.vpsHub.action('nps-web', 'list');
     const d = r.data || {};
-    dm.textContent = 'Nginx 9403 已自动发现分流域名：' + ((d.allowed_domains || []).join('、') || '无');
-    const list = d.tunnels || [];
-    if (!list.length) { tb.innerHTML = '<tr><td colspan="7">暂无域名隧道</td></tr>'; return; }
-    tb.innerHTML = list.map(t => `<tr>
-      <td class="mono">${t.id}</td>
-      <td class="mono">${window.vpsHub.esc(t.host)}</td>
-      <td class="mono">${window.vpsHub.esc(t.target)}</td>
-      <td>${window.vpsHub.esc(t.scheme)}</td>
-      <td>${window.vpsHub.esc(t.remark)}</td>
-      <td><span class="tag ${t.online && t.enabled ? 'ok' : 'muted'}">${t.enabled ? (t.online ? '在线' : '离线') : '停用'}</span></td>
-      <td><button class="btn sm danger" onclick="npsDel(${t.id})">删除</button></td>
-    </tr>`).join('');
-  } catch (e) { tb.innerHTML = `<tr><td colspan="7">读取失败: ${window.vpsHub.esc(e.message)}</td></tr>`; }
+    npsState.server = d.server || {};
+    npsState.clients = d.clients || [];
+    const sv = npsState.server;
+    meta.textContent = `桥接入口: ${sv.host || sv.ipv4 || '未设置'}:${sv.bridge_port || 9502} (${sv.bridge_type || 'kcp'}) · 状态: ${sv.service_active ? '运行中' : '未运行'} · 本地管理: 127.0.0.1:${sv.web_port || 9402}`;
+    dm.textContent = `Nginx ${sv.http_proxy_port || 9403} 已自动发现分流域名：` + ((d.allowed_domains || []).join('、') || '无');
+
+    npsPopulateClientSelects();
+
+    if (!npsState.clients.length) {
+      ctb.innerHTML = '<tr><td colspan="6">暂无客户端，请在下方新建后生成 NPC 接入配置</td></tr>';
+    } else {
+      ctb.innerHTML = npsState.clients.map(c => `<tr>
+        <td class="mono">${c.id}</td>
+        <td>${window.vpsHub.esc(c.remark || '-')}</td>
+        <td class="mono">${window.vpsHub.esc(c.vkey)} <button class="btn sm ghost" onclick="npsCopyText('${window.vpsHub.esc(c.vkey)}','vkey 已复制')">复制</button></td>
+        <td class="mono">${c.conn_num}</td>
+        <td><span class="tag ${c.online ? 'ok' : 'muted'}">${c.online ? '在线' : '离线'}</span></td>
+        <td style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn sm" onclick="npcOpenGen(${c.id})">生成 NPC 配置</button>
+          <button class="btn sm danger" onclick="npsDelClient(${c.id})">删除</button>
+        </td>
+      </tr>`).join('');
+    }
+
+    const hosts = d.tunnels || [];
+    if (!hosts.length) {
+      htb.innerHTML = '<tr><td colspan="8">暂无域名隧道</td></tr>';
+    } else {
+      htb.innerHTML = hosts.map(t => `<tr>
+        <td class="mono">${t.id}</td>
+        <td class="mono">#${t.client_id} ${window.vpsHub.esc(t.client_remark || '')}</td>
+        <td class="mono">${window.vpsHub.esc(t.host)}</td>
+        <td class="mono">${window.vpsHub.esc(t.target)}</td>
+        <td>${window.vpsHub.esc(t.scheme)}</td>
+        <td>${window.vpsHub.esc(t.remark)}</td>
+        <td><span class="tag ${t.online && t.enabled ? 'ok' : 'muted'}">${t.enabled ? (t.online ? '在线' : '离线') : '停用'}</span></td>
+        <td><button class="btn sm danger" onclick="npsDelHost(${t.id})">删除</button></td>
+      </tr>`).join('');
+    }
+
+    const tasks = d.tasks || [];
+    if (!tasks.length) {
+      ttb.innerHTML = '<tr><td colspan="8">暂无端口转发隧道</td></tr>';
+    } else {
+      ttb.innerHTML = tasks.map(t => `<tr>
+        <td class="mono">${t.id}</td>
+        <td class="mono">#${t.client_id} ${window.vpsHub.esc(t.client_remark || '')}</td>
+        <td class="mono">${window.vpsHub.esc(String(t.mode || '').toUpperCase())}</td>
+        <td class="mono">${t.port}</td>
+        <td class="mono">${window.vpsHub.esc(t.target || '-')}</td>
+        <td>${window.vpsHub.esc(t.remark)}</td>
+        <td><span class="tag ${t.online && t.enabled ? 'ok' : 'muted'}">${t.enabled ? (t.online ? '在线' : '离线') : '停用'}</span></td>
+        <td><button class="btn sm danger" onclick="npsDelTask(${t.id})">删除</button></td>
+      </tr>`).join('');
+    }
+  } catch (e) {
+    const msg = window.vpsHub.esc(e.message);
+    ctb.innerHTML = `<tr><td colspan="6">读取失败: ${msg}</td></tr>`;
+    htb.innerHTML = `<tr><td colspan="8">读取失败: ${msg}</td></tr>`;
+    ttb.innerHTML = `<tr><td colspan="8">读取失败: ${msg}</td></tr>`;
+  }
 }
-async function npsAdd(){
+
+function npcOpenGen(cid){
+  const cli = (npsState.clients || []).find(x => x.id === cid);
+  if (!cli) return;
+  npsState.curClient = cli;
+  const sv = npsState.server || {};
+  document.getElementById('npc-gen-title').textContent = `NPC 一键接入配置 — 客户端 #${cli.id} (${cli.remark || '未命名'})`;
+  document.getElementById('ng-host').value = sv.host || sv.ipv4 || 'YOUR_VPS_IP';
+  document.getElementById('ng-port').value = String(sv.bridge_port || 9502);
+  document.getElementById('ng-type').value = sv.bridge_type || 'kcp';
+  document.getElementById('ng-timeout').value = String(sv.npc_disconnect_timeout || 6);
+  document.getElementById('npc-gen-card').style.display = '';
+  npcTab(npsState.curTab || 'nas');
+}
+
+function npcTab(tab){
+  npsState.curTab = tab;
+  ['nas', 'linux', 'cli', 'win'].forEach(k => {
+    const el = document.getElementById('ntab-' + k);
+    if (el) el.className = 'btn sm' + (k === tab ? '' : ' ghost');
+  });
+  npcRenderSnippets();
+}
+
+function npcRenderSnippets(){
+  const cli = npsState.curClient;
+  if (!cli) return;
+  const host = (document.getElementById('ng-host').value || '').trim() || 'YOUR_VPS_IP';
+  const port = (document.getElementById('ng-port').value || '').trim() || '9502';
+  const type = document.getElementById('ng-type').value || 'kcp';
+  const timeout = (document.getElementById('ng-timeout').value || '').trim() || '6';
+  const addr = `${host}:${port}`;
+  const vkey = cli.vkey;
+  let txt = '';
+  if (npsState.curTab === 'nas') {
+    txt = `# 1. 写入 npc.conf（如群晖 NAS: /volume3/docker/npc/npc.conf）
+[common]
+server_addr=${addr}
+conn_type=${type}
+vkey=${vkey}
+auto_reconnection=true
+disconnect_timeout=${timeout}
+
+# 2. 或在 NAS SSH 中一键更新并备份旧配置（适用于更换新 VPS 迁移）：
+curl -fsSL https://raw.githubusercontent.com/shiranzby/vps-hub/main/scripts/npc-install.sh | bash -s -- \\
+  --conf-only /volume3/docker/npc/npc.conf --server ${addr} --vkey ${vkey} --type ${type} --disconnect-timeout ${timeout}
+
+# 3. Docker 启动参考（若使用 Container Manager，更新 npc.conf 后直接重启容器即可）：
+docker run -d --name npc --net=host --restart=always \\
+  -v /volume3/docker/npc/npc.conf:/conf/npc.conf \\
+  yisier1/npc -config=/conf/npc.conf`;
+  } else if (npsState.curTab === 'linux') {
+    txt = `# Linux (Debian/Ubuntu/CentOS/Armbian) 一键安装并启用 systemd 开机自启：
+curl -fsSL https://raw.githubusercontent.com/shiranzby/vps-hub/main/scripts/npc-install.sh | sudo bash -s -- \\
+  --server ${addr} --vkey ${vkey} --type ${type} --disconnect-timeout ${timeout}`;
+  } else if (npsState.curTab === 'cli') {
+    txt = `# 无配置文件快速测试 / OpenWrt 直接运行：
+./npc -server=${addr} -vkey=${vkey} -type=${type} -disconnect_timeout=${timeout}`;
+  } else {
+    txt = `# Windows PowerShell（将 npc.exe 放到 C:\\ProgramData\\npc 后执行）：
+@'
+[common]
+server_addr=${addr}
+conn_type=${type}
+vkey=${vkey}
+auto_reconnection=true
+disconnect_timeout=${timeout}
+'@ | Set-Content -Encoding UTF8 C:\\ProgramData\\npc\\npc.conf
+C:\\ProgramData\\npc\\npc.exe -config=C:\\ProgramData\\npc\\npc.conf`;
+  }
+  document.getElementById('npc-snippet').textContent = txt;
+}
+
+function npcCopySnippet(){
+  const txt = document.getElementById('npc-snippet').textContent || '';
+  if (txt) npsCopyText(txt, 'NPC 配置命令已复制');
+}
+
+async function npsAddClient(){
+  try {
+    const r = await window.vpsHub.action('nps-web', 'save_client', {
+      remark: document.getElementById('nc-remark').value.trim(),
+      vkey: document.getElementById('nc-vkey').value.trim()
+    });
+    document.getElementById('nc-remark').value = '';
+    document.getElementById('nc-vkey').value = '';
+    window.vpsHub.toast('客户端已创建，vkey: ' + ((r.data && r.data.vkey) || ''), 'ok');
+    npsLoad();
+  } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+}
+
+async function npsDelClient(id){
+  if (!confirm('确定删除客户端 #' + id + ' 吗？其关联隧道也将失效。')) return;
+  try {
+    await window.vpsHub.action('nps-web', 'delete_client', { id });
+    window.vpsHub.toast('客户端已删除', 'ok');
+    npsLoad();
+  } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+}
+
+async function npsAddHost(){
   try {
     await window.vpsHub.action('nps-web', 'save_host', {
       client_id: Number(document.getElementById('nh-cid').value) || 1,
       host: document.getElementById('nh-host').value.trim(),
       target: document.getElementById('nh-target').value.trim(),
+      scheme: document.getElementById('nh-scheme').value || 'http',
       remark: document.getElementById('nh-remark').value.trim(),
-      scheme: 'http', location: '/'
+      location: '/'
     });
-    window.vpsHub.toast('隧道已热更新生效（未重启 NPS）', 'ok');
+    document.getElementById('nh-host').value = '';
+    document.getElementById('nh-target').value = '';
+    document.getElementById('nh-remark').value = '';
+    window.vpsHub.toast('域名隧道已热更新生效（未重启 NPS）', 'ok');
     npsLoad();
   } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
 }
-async function npsDel(id){
-  if (!confirm('确定删除隧道 #' + id + ' 吗？')) return;
+
+async function npsDelHost(id){
+  if (!confirm('确定删除域名隧道 #' + id + ' 吗？')) return;
   try {
     await window.vpsHub.action('nps-web', 'delete_host', { id });
     window.vpsHub.toast('已删除', 'ok');
     npsLoad();
   } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
 }
+
+async function npsAddTask(){
+  try {
+    await window.vpsHub.action('nps-web', 'save_task', {
+      client_id: Number(document.getElementById('nt-cid').value) || 1,
+      mode: document.getElementById('nt-mode').value || 'tcp',
+      port: Number(document.getElementById('nt-port').value) || 0,
+      target: document.getElementById('nt-target').value.trim(),
+      remark: document.getElementById('nt-remark').value.trim()
+    });
+    document.getElementById('nt-port').value = '';
+    document.getElementById('nt-target').value = '';
+    document.getElementById('nt-remark').value = '';
+    window.vpsHub.toast('端口隧道已热更新生效', 'ok');
+    npsLoad();
+  } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+}
+
+async function npsDelTask(id){
+  if (!confirm('确定删除端口隧道 #' + id + ' 吗？')) return;
+  try {
+    await window.vpsHub.action('nps-web', 'delete_task', { id });
+    window.vpsHub.toast('端口隧道已删除', 'ok');
+    npsLoad();
+  } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+}
+
+async function npsRestart(){
+  if (!confirm('确认重启 NPS 服务端？现有 KCP/TCP 客户端将在约 6~30 秒内自动重连。')) return;
+  try {
+    await window.vpsHub.action('nps-web', 'restart', {});
+    window.vpsHub.toast('NPS 已重启，等待客户端重连', 'ok');
+    setTimeout(npsLoad, 2000);
+  } catch (e) { window.vpsHub.toast(e.message, 'bad'); }
+}
+
 npsLoad();
 </script>

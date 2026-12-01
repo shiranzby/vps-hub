@@ -34,18 +34,18 @@
       "name": "NPS 内网穿透服务端",
       "category": "tunnel",
       "type": "service",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "web_plugin": "nps-web",
-      "description": "NPS KCP/TCP 内网穿透服务端（9502 桥接 / 9402 管理 / 9403 HTTP 汇聚）"
+      "description": "NPS KCP/TCP 内网穿透服务端（9502 桥接 / 9402 管理 / 9403 HTTP 汇聚，支持自定义 PR364 修复版二进制与迁移打包）"
     },
     {
       "id": "nps-web",
-      "name": "NPS 隧道热更新面板",
+      "name": "NPS / NPC 内网穿透管理面板",
       "category": "tunnel",
       "type": "web",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "requires": ["panel-core", "nps"],
-      "description": "零硬编码动态发现 Cloudflare/证书/Nginx，通过 NPS API 零中断热更新域名隧道"
+      "description": "完整管理 NPS 客户端（vkey）、域名隧道、TCP/UDP 端口转发（零中断热更新），并一键生成 NAS/Linux/Docker/Windows 的 NPC 接入与迁移配置"
     },
     {
       "id": "easytier",

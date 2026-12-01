@@ -3,8 +3,8 @@
   "name": "NPS 内网穿透服务端",
   "category": "tunnel",
   "type": "service",
-  "version": "1.0.0",
-  "description": "NPS KCP/TCP 内网穿透服务端（9502 桥接 / 9402 管理 / 9403 HTTP 汇聚）",
+  "version": "1.1.0",
+  "description": "NPS KCP/TCP 内网穿透服务端（9502 桥接 / 9402 管理 / 9403 HTTP 汇聚，支持自定义 PR364 修复版二进制与迁移打包）",
   "web_plugin": "nps-web",
   "systemd_service": "nps",
   "backup_paths": ["/opt/nps/conf"],
@@ -15,6 +15,9 @@
     { "key": "web_port", "label": "管理后台端口（仅监听 127.0.0.1）", "type": "int", "default": 9402, "required": true },
     { "key": "web_username", "label": "管理后台账号", "type": "string", "default": "admin", "required": true },
     { "key": "web_password", "label": "管理后台密码", "type": "password", "default": "", "help": "留空安装时自动生成随机密码" },
-    { "key": "disconnect_timeout", "label": "客户端断线超时（秒）", "type": "int", "default": 300, "required": true }
+    { "key": "disconnect_timeout", "label": "服务端断线超时（秒）", "type": "int", "default": 300, "required": true },
+    { "key": "public_host", "label": "NPC 连接地址（域名或公网 IP）", "type": "string", "default": "", "help": "留空默认使用 nps.<主域名> 或主机公网 IPv4" },
+    { "key": "npc_disconnect_timeout", "label": "NPC 客户端断线超时（秒）", "type": "int", "default": 6, "required": true, "help": "写入生成的 npc.conf，配合 auto_reconnection=true 快速重连" },
+    { "key": "binary_url", "label": "自定义 NPS 二进制/tar.gz 地址", "type": "string", "default": "", "help": "留空拉取官方 v0.26.39；可填 PR364 忙循环修复版直链或 tar.gz" }
   ]
 }

@@ -1,18 +1,23 @@
 {
   "id": "nps-web",
-  "name": "NPS 隧道热更新面板",
+  "name": "NPS / NPC 内网穿透管理面板",
   "category": "tunnel",
   "type": "web",
-  "version": "1.0.0",
-  "description": "动态发现 Nginx 9403 分流域名，通过 NPS 本地 API 零中断热更新域名隧道（不重启 KCP）",
+  "version": "1.1.0",
+  "description": "完整管理 NPS 客户端（vkey）、域名隧道、TCP/UDP 端口转发（零中断热更新），并一键生成 NAS/Linux/Docker/Windows 的 NPC 接入与迁移配置",
   "requires": ["panel-core", "nps"],
   "target_service": "nps",
-  "menu": { "group": "内网穿透", "label": "NPS 隧道", "order": 20 },
+  "menu": { "group": "内网穿透", "label": "NPS / NPC", "order": 20 },
   "route": "/p/nps",
   "ui": "ui/index.html",
   "actions": {
     "list": "actions/list.sh",
+    "save_client": "actions/save_client.sh",
+    "delete_client": "actions/delete_client.sh",
     "save_host": "actions/save_host.sh",
-    "delete_host": "actions/delete_host.sh"
+    "delete_host": "actions/delete_host.sh",
+    "save_task": "actions/save_task.sh",
+    "delete_task": "actions/delete_task.sh",
+    "restart": "actions/restart.sh"
   }
 }

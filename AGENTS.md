@@ -12,8 +12,10 @@
    - 修改任何端口前先用 `ss -tulnp` 核对本机端口占用。
 3. **低内存保护（<= 768 MiB RAM）**：
    - `install.sh` 会自动将 `host.memory_profile` 设为 `tiny`，各插件的 `apply.sh` 会自动注入 `MemoryMax` 与 `GOMEMLIMIT`/`GOGC=25`。不要删掉 systemd drop-in 内存限额。
-4. **NPS KCP 热更新原则**：
-   - `nps` 默认使用 `bridge_type=kcp`，增删改域名隧道请通过 `nps-web` 的热更新 API（或 NPS `127.0.0.1:9402` 本地管理 API），避免无故 `systemctl restart nps` 导致客户端 KCP 会话卡死。
+4. **NPS KCP 热更新与 NPC 迁移原则**：
+   - `nps` 默认使用 `bridge_type=kcp`，客户端（vkey）、域名隧道、TCP/UDP 端口隧道均通过 `nps-web` 的热更新 API（或 NPS `127.0.0.1:9402` 本地管理 API）管理，避免无故 `systemctl restart nps` 导致客户端 KCP 会话卡死。
+   - 若需规避上游 `v0.26.39` 关闭队列忙循环（PR364），可在 `vps.json` 中设置 `installed.nps.config.binary_url` 指向修复版二进制后重装。
+   - 被穿透设备（Linux / 群晖 NAS）统一使用 `scripts/npc-install.sh`（支持 `--conf-only <path>` 自动备份并更新 `npc.conf`，或直接安装 `npc.service`），也可在 `nps-web` 面板点击「生成 NPC 配置」一键复制。
 5. **EasyTier KCP 代理默认关闭**：
    - `easytier.config.enable_kcp_proxy` 保持 `false`（除非用户明确要求开启），避免部分 NAT/Wi-Fi 出现 Ping 通但 TCP 超时。
 
