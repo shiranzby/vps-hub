@@ -1,0 +1,315 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{BRAND}} · NAS 服务索引</title>
+<style>{{CSS}}
+.entry .service-state.status-bad{color:#b91c1c}.entry .service-state.status-warn{color:#8a5a00}.entry .service-state.status-neutral{color:#64748b}.nas-check-tools{display:flex;align-items:center;gap:10px}@media(max-width:719px){.entries .entry{grid-template-columns:minmax(0,1fr) 90px}.entry .service-state{white-space:nowrap}.nas-check-tools .h-sub{display:none}}
+</style></head><body>
+<div class="app">{{NAV}}<main class="content">
+
+  <header class="masthead">
+    <div class="row">
+      <div>
+        <h1>NAS 服务索引</h1>
+        <p class="meta">{{BRAND}} · 经 nps 隧道 + nginx 反代 · 由 VPN 面板统一托管</p>
+      </div>
+      <div class="tools">
+        <span class="tag" id="modeTag">只读</span>
+        <button class="btn quiet sm" type="button" id="editBtn">编辑</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="note" id="netNote" role="status">正在检查 NAS 服务入口与隧道状态…</div>
+
+  <section class="section first">
+    <div class="section-head">
+      <h2>服务列表<span class="count" id="cnt">0</span></h2>
+      <div class="nas-check-tools"><span class="h-sub">点击条目直接跳转</span><button class="btn quiet sm" type="button" id="probeBtn">立即检测</button></div>
+    </div>
+    <div class="entries" id="list"></div>
+  </section>
+
+  <p class="foot">服务域名入口支持 IPv4 / IPv6；入口在线与 NAS 隧道在线分别判断。<br>
+  数据存储于 VPS <span class="mono">/var/lib/nasidx/services.json</span>，改动实时生效，历史版本自动留档</p>
+
+</div>
+
+<!-- ============ 编辑抽屉 ============ -->
+<div class="scrim" id="scrim"></div>
+<aside class="sheet" id="sheet" aria-hidden="true">
+  <div class="sheet-head">
+    <h2>编辑服务列表</h2>
+    <button class="btn quiet sm" type="button" id="closeBtn">关闭</button>
+  </div>
+
+  <div class="sheet-body">
+    <div id="gate">
+      <div class="field">
+        <label for="tok">编辑口令</label>
+        <input type="password" id="tok" autocomplete="current-password" placeholder="输入后即可增删改">
+      </div>
+      <button class="btn" type="button" id="unlockBtn">解锁编辑</button>
+      <p class="hint">已登录可直接编辑；未登录则需输入编辑口令。口令只在本浏览器会话内有效。</p>
+    </div>
+
+    <div id="editor" hidden>
+      <table class="etable">
+        <thead>
+          <tr><th class="idx">#</th><th>名称</th><th>地址</th><th>说明</th><th class="ops">操作</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <button class="btn quiet sm addrow" type="button" id="addBtn">+ 新增一条</button>
+      <p class="hint">
+        地址需带协议，如 <code>https://openlist.example.com</code>；留空则不生成链接。<br>
+        「停用」只把条目置灰，不删除数据，方便临时下线某个服务。<br>
+        保存时会自动备份上一版到 <code>services.json.bak.&lt;时间戳&gt;</code>。
+      </p>
+    </div>
+  </div>
+
+  <div class="sheet-foot">
+    <span class="h-sub" id="dirty"></span>
+    <div class="grp">
+      <button class="btn quiet sm" type="button" id="resetBtn">还原</button>
+      <button class="btn filled sm" type="button" id="saveBtn" disabled>保存</button>
+    </div>
+  </div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var api = new URL("/api/services", location.href);
+  var session = new URL(location.href).searchParams.get("sk");
+  if (session) api.searchParams.set("sk", session);
+  var apiURL = api.pathname + api.search;
+  var list = [],            // 当前展示数据
+      connectivity = {},
+      draft = [],           // 编辑中的副本
+      token = "",           // 编辑口令
+      dirty = false;
+
+  /* ---------- 提示 ---------- */
+  var tTimer;
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(tTimer);
+    tTimer = setTimeout(function () { t.classList.remove("show"); }, 2200);
+  }
+
+  /* ---------- 只读渲染 ---------- */
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function hostOf(u) {
+    try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return ""; }
+  }
+
+  function render() {
+    var box = $("list"), on = 0, i;
+    box.innerHTML = "";
+    if (!list.length) {
+      box.innerHTML = '<div class="tbl"><div class="empty">暂无条目，点右上角「编辑」添加</div></div>';
+    }
+    for (i = 0; i < list.length; i++) {
+      var s = list[i];
+      var url = (s.url || "").trim();
+      var el = document.createElement("a");
+      el.className = "entry" + (s.on === false ? " off" : "");
+      if (url && s.on !== false) { el.href = url; el.target = "_blank"; el.rel = "noopener"; }
+      else { el.removeAttribute("href"); }
+      var connection = connectivity[hostOf(url)];
+      var stateClass = s.on===false?'neutral':(connection?connection.state:'neutral');
+      var stateLabel = s.on===false?'停用':(connection?connection.label:'未检测');
+      el.innerHTML = '<div class="k">'+esc(s.name||"未命名")+'<div class="desc">'+esc(s.desc||"")+'</div></div><div class="d">'+esc(url||"—")+'</div><span class="service-state status-'+stateClass+'"><i class="status-dot '+stateClass+'"></i>'+esc(stateLabel)+'</span><div class="go">打开 ↗</div>';
+      box.appendChild(el);
+      if (s.on !== false) { on++; }
+    }
+    $("cnt").textContent = on + " / " + list.length + " 项";
+    var unavailable = Object.keys(connectivity).filter(function(h){return connectivity[h].state==='bad';}).length;
+    $("netNote").textContent = unavailable?'本次检测发现 '+unavailable+' 项 NAS 隧道未就绪。请恢复 NAS 网络或 NPC 客户端。':'本次已从 VPS 逐项检测启用服务的 HTTP 入口；“入口已响应”表示隧道和应用入口可达，不代表登录或播放业务已验收。';
+  }
+
+  /* ---------- 数据 ---------- */
+  function load(force) {
+    var requestURL = new URL(apiURL, location.href);
+    var probeButton = $("probeBtn");
+    if (force) {
+      requestURL.searchParams.set("probe", "1");
+      if (probeButton) { probeButton.disabled = true; probeButton.textContent = "检测中…"; }
+    }
+    fetch(requestURL.pathname + requestURL.search, { cache: "no-store" })
+      .then(function (r) { if (!r.ok) { throw new Error("http " + r.status); } return r.json(); })
+      .then(function (d) { list = (d && d.services) || []; connectivity=(d&&d.connectivity)||{}; render(); })
+     .catch(function () {
+       list.forEach(function (s) {
+         var parsed;
+         try { parsed = new URL(s.url); } catch (_) { return; }
+         if (s.on !== false) { connectivity[parsed.hostname.toLowerCase()] = { state: "bad", label: "检测失败" }; }
+       });
+       render();
+       toast("本次检测失败，请稍后刷新重试");
+     })
+      .then(function () { if (probeButton) { probeButton.disabled = false; probeButton.textContent = "立即检测"; } });
+  }
+
+  /* ---------- 抽屉 ---------- */
+  function openSheet() { $("sheet").classList.add("show"); $("scrim").classList.add("show");
+    $("sheet").setAttribute("aria-hidden", "false"); }
+  function closeSheet() { $("sheet").classList.remove("show"); $("scrim").classList.remove("show");
+    $("sheet").setAttribute("aria-hidden", "true"); }
+
+  on("editBtn", "click", function () {
+    if (token) { enterEditor(); return; }
+    // 已登录（subd 会话有效）时不要求口令，直接进编辑；
+    // 用一个 probe 请求判断：带会话 POST 返回 200 即视为有权限。
+    var b = $("editBtn");
+    b.disabled = true;
+    fetch(apiURL, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ services: list, probe: true })
+    })
+      .then(function (r) { if (!r.ok) { throw new Error("need-gate"); } enterEditor(); openSheet(); })
+      .catch(function () {
+        $("gate").hidden = false; $("editor").hidden = true;
+        $("tok").value = ""; openSheet(); $("tok").focus();
+      })
+      .then(function () { b.disabled = false; });
+  });
+  // 安全绑定：模板元素被改动时，缺某个按钮只丢该功能，不要让整页脚本挂掉
+  // （曾经删掉页头的「编辑」按钮，导致这里抛错、load() 不再执行，列表永远是 0 条）
+  function on(id, ev, fn) {
+    var el = $(id);
+    if (el) { el.addEventListener(ev, fn); }
+    return el;
+  }
+
+  on("closeBtn", "click", closeSheet);
+  on("scrim", "click", closeSheet);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeSheet(); } });
+
+  /* ---------- 解锁 ---------- */
+  function enterEditor() {
+    draft = JSON.parse(JSON.stringify(list));
+    if (!draft.length) { draft = [{ name: "", url: "", desc: "", on: true }]; }
+    dirty = false;
+    drawRows();
+    $("gate").hidden = true;
+    $("editor").hidden = false;
+    $("modeTag").textContent = "编辑中";
+    $("modeTag").className = "tag warn";
+  }
+
+  on("unlockBtn", "click", function () {
+    token = $("tok").value.trim();
+    if (!token) { toast("请输入编辑口令"); return; }
+    var b = $("unlockBtn");
+    b.disabled = true;
+    fetch(apiURL, {
+      method: "POST", headers: { "X-Edit-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify({ services: list, probe: true })
+    })
+      .then(function (r) {
+        if (r.status === 401 || r.status === 403) { throw new Error("bad token"); }
+        if (!r.ok) { throw new Error("http " + r.status); }
+        enterEditor();
+      })
+      .catch(function (e) { toast(e.message === "bad token" ? "口令不正确" : "校验失败，请重试"); })
+      .then(function () { b.disabled = false; });
+  });
+
+  /* ---------- 编辑表格 ---------- */
+  function drawRows() {
+    var tb = $("rows");
+    tb.innerHTML = "";
+    draft.forEach(function (s, i) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = '<td><div class="edit-record-head"><span class="record-order">服务 '+(i+1)+'</span><div class="record-actions"><button class="enabled-toggle" type="button" data-a="off" role="switch" aria-checked="'+(s.on!==false)+'"><span class="switch-track"></span>'+(s.on===false?'已停用':'已启用')+'</button><details class="record-more"><summary aria-label="服务'+(i+1)+'更多操作">•••</summary><div class="record-menu"><button class="btn" type="button" data-a="up">上移</button><button class="btn" type="button" data-a="down">下移</button><button class="btn danger" type="button" data-a="del">删除服务</button></div></details></div></div></td>' +
+        '<td><div class="record-field"><label for="svc-name-'+i+'">名称</label><input id="svc-name-'+i+'" type="text" data-f="name" value="'+esc(s.name)+'"></div></td>' +
+        '<td><div class="record-field"><label for="svc-url-'+i+'">地址</label><input id="svc-url-'+i+'" type="url" data-f="url" value="'+esc(s.url)+'" placeholder="https://"></div></td>' +
+        '<td><div class="record-field"><label for="svc-desc-'+i+'">说明</label><input id="svc-desc-'+i+'" type="text" data-f="desc" value="'+esc(s.desc)+'"></div></td>';
+      tr.querySelectorAll("input").forEach(function (inp) {
+        inp.addEventListener("input", function () {
+          draft[i][inp.getAttribute("data-f")] = inp.value;
+          markDirty();
+        });
+      });
+      tr.querySelectorAll("button").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var a = btn.getAttribute("data-a");
+          if (a === "del") { draft.splice(i, 1); }
+          else if (a === "off") { draft[i].on = (draft[i].on === false); }
+          else if (a === "up" && i > 0) { var t = draft[i - 1]; draft[i - 1] = draft[i]; draft[i] = t; }
+          else if (a === "down" && i < draft.length - 1) { var u = draft[i + 1]; draft[i + 1] = draft[i]; draft[i] = u; }
+          drawRows(); markDirty();
+        });
+      });
+      tb.appendChild(tr);
+    });
+  }
+
+  on("addBtn", "click", function () {
+    draft.push({ name: "", url: "", desc: "", on: true });
+    drawRows(); markDirty();
+    var ins = $("rows").querySelectorAll("input[data-f=name]");
+    if (ins.length) { ins[ins.length - 1].focus(); }
+  });
+
+  on("probeBtn", "click", function () { load(true); });
+  setInterval(function () { load(true); }, 30000);
+
+  on("resetBtn", "click", function () {
+    draft = JSON.parse(JSON.stringify(list));
+    drawRows(); markDirty();
+    toast("已还原为上次保存的内容");
+  });
+
+  function markDirty() { dirty = true; $("dirty").textContent = "有未保存改动"; $("saveBtn").disabled = false; }
+  function clearDirty() { dirty = false; $("dirty").textContent = ""; $("saveBtn").disabled = true; }
+
+  /* ---------- 保存 ---------- */
+  $("saveBtn").addEventListener("click", function () {
+    var clean = [];
+    for (var i = 0; i < draft.length; i++) {
+      var s = draft[i], name = (s.name || "").trim(), url = (s.url || "").trim();
+      if (!name && !url) { continue; }             // 丢掉完全空白的行
+      if (url && !/^https?:\/\//i.test(url)) { toast("第 " + (i + 1) + " 行地址需以 http(s):// 开头"); return; }
+      clean.push({ name: name || "未命名", url: url, desc: (s.desc || "").trim(), on: s.on !== false });
+    }
+    var b = $("saveBtn");
+    b.disabled = true; b.textContent = "保存中…";
+    fetch(apiURL, {
+      method: "POST",
+      headers: { "X-Edit-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify({ services: clean })
+    })
+      .then(function (r) {
+        if (r.status === 401 || r.status === 403) { token = ""; $("gate").hidden = false; $("editor").hidden = true; throw new Error("口令已失效，请重新解锁"); }
+        if (!r.ok) {
+          // 把后端的拒绝理由（如"过滤后没有合法条目"）透给用户，别只报 http 码
+          return r.json().then(function (d) { throw new Error(d.error || ("保存失败 http " + r.status)); },
+                               function () { throw new Error("保存失败 http " + r.status); });
+        }
+        return r.json();
+      })
+      .then(function () {
+        list = clean; render(); clearDirty();
+        $("modeTag").textContent = "只读"; $("modeTag").className = "tag";
+        toast("已保存 " + clean.length + " 条");
+      })
+      .catch(function (e) { toast(e.message); markDirty(); })
+      .then(function () { b.textContent = "保存"; if (!dirty) { b.disabled = true; } });
+  });
+
+  load();
+})();
+</script>
+</body></html>

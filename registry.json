@@ -12,6 +12,14 @@
       "description": "极简 Go 单二进制面板底座：动态加载 *-web 插件、双向同步 vps.json、支持整机导出迁移"
     },
     {
+      "id": "subd-panel",
+      "name": "链路看板完整面板 (subd)",
+      "category": "core",
+      "type": "service",
+      "version": "1.0.0",
+      "description": "原 JP-VPS / SG-VPS 同款瑞士极简双列链路看板（CPU/内存/磁盘/月流量、带宽趋势图、ECharts 各地延迟地图、右侧六入口订阅栏、内网穿透、NAS 索引、代理统计）"
+    },
+    {
       "id": "sing-box",
       "name": "sing-box 多协议代理",
       "category": "proxy",

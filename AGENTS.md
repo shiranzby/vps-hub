@@ -38,6 +38,13 @@ vpsctl config set host domain "<主域名>"
 ```bash
 vpsctl install --with-web sing-box nps easytier
 ```
+- 需要完整原版瑞士双列链路看板（含带宽趋势图、ECharts 各地延迟地图、右侧六入口订阅栏、NAS 索引与代理统计）时，直接安装 `subd-panel` 插件（默认监听 `0.0.0.0:9506`，与 `panel-core` 二选一或错开端口并存）：
+```bash
+vpsctl install subd-panel
+vpsctl config set subd-panel brand_name "SG-VPS"
+vpsctl config set subd-panel subscribe_host "example.com"
+vpsctl apply subd-panel
+```
 - 仅需纯后台脚本（例如小鸡只要探针）时直接安装：
 ```bash
 vpsctl install shypanel-agent

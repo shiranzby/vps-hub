@@ -1,0 +1,26 @@
+{
+  "id": "subd-panel",
+  "name": "链路看板完整面板 (subd)",
+  "category": "core",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "原 JP-VPS / SG-VPS 同款瑞士极简双列链路看板（CPU/内存/磁盘/月流量、带宽趋势图、ECharts 各地延迟地图、右侧六入口订阅栏、内网穿透、NAS 索引、代理统计）",
+  "systemd_service": "subd",
+  "backup_paths": ["/etc/subd", "/var/lib/nasidx"],
+  "config_schema": [
+    { "key": "listen", "label": "公网直连监听地址", "type": "string", "default": "0.0.0.0:9506", "required": true },
+    { "key": "brand_name", "label": "面板品牌名称（如 SG-VPS / JP-VPS）", "type": "string", "default": "VPS-Panel", "required": true },
+    { "key": "subscribe_host", "label": "主面板/订阅域名", "type": "string", "default": "", "help": "留空默认取 host.domain" },
+    { "key": "node_domain", "label": "节点域名（可选，留空用 IP）", "type": "string", "default": "" },
+    { "key": "admin_user", "label": "管理员账号", "type": "string", "default": "admin", "required": true },
+    { "key": "admin_password", "label": "管理员密码", "type": "password", "default": "", "help": "留空安装时自动生成随机密码" },
+    { "key": "traffic_gb", "label": "月流量配额 (GB)", "type": "int", "default": 1000, "required": true },
+    { "key": "expire_date", "label": "VPS 到期日期 (YYYY-MM-DD)", "type": "string", "default": "" },
+    { "key": "latency_worker_url", "label": "延迟观测 Worker 地址（可选）", "type": "string", "default": "", "help": "如 https://iptest.example.com" },
+    { "key": "latency_monitor_id", "label": "延迟观测对象 ID（可选）", "type": "string", "default": "" },
+    { "key": "latency_worker_admin_token", "label": "延迟观测管理令牌（可选）", "type": "password", "default": "" },
+    { "key": "nps_domain", "label": "NPS 外部管理域名（可选）", "type": "string", "default": "", "help": "留空默认 nps.<主域名>" },
+    { "key": "nps_bridge_port", "label": "NPS 客户端桥接端口", "type": "int", "default": 9502, "required": true },
+    { "key": "nas_local_ip", "label": "NAS 局域网地址（展示用）", "type": "string", "default": "192.168.1.100" }
+  ]
+}

@@ -1,0 +1,249 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>内网穿透 · nps · {{BRAND}}</title>
+<style>{{CSS}}
+.nps-external{color:#14813b!important;border-color:#c6dfce!important;background:#f5faf6!important}.nps-service-table{min-width:640px}.nps-service-table .mono{white-space:nowrap}.nps-client-table{min-width:560px}.nps-tunnel-table{min-width:900px}.nps-tunnel-table input,.nps-tunnel-table select{width:100%;min-height:36px;padding:6px 8px;font-size:12px}.nps-tunnel-table .tunnel-id{font-variant-numeric:tabular-nums;color:var(--ink-2);white-space:nowrap}.nps-tunnel-table .tunnel-enabled,.nps-tunnel-table .tunnel-online,.nps-tunnel-table .tunnel-actions{text-align:center;white-space:nowrap}.nps-tunnel-table .tunnel-enabled{width:84px}.nps-tunnel-table .tunnel-actions{width:78px}.nps-toggle{display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;user-select:none}.nps-toggle input{position:absolute!important;width:1px!important;height:1px!important;min-width:1px!important;min-height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}.nps-toggle-track{position:relative;display:inline-block;width:34px;height:20px;border-radius:999px;background:#d8dee8;transition:background .16s ease;box-shadow:inset 0 0 0 1px rgba(20,34,52,.10)}.nps-toggle-track::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(20,34,52,.24);transition:transform .16s ease}.nps-toggle input:checked + .nps-toggle-track{background:#087cf0;box-shadow:none}.nps-toggle input:checked + .nps-toggle-track::after{transform:translateX(14px)}.nps-toggle input:focus-visible + .nps-toggle-track{outline:3px solid rgba(8,124,240,.22);outline-offset:2px}.nps-toggle-label{font-size:12px;color:var(--ink-2)}.nps-toggle input:checked ~ .nps-toggle-label{color:#087cf0}.nps-remove{min-height:30px!important;padding:5px 9px!important;border:1px solid transparent!important;border-radius:7px!important;color:#b42318!important;background:transparent!important;box-shadow:none!important}.nps-remove:hover{border-color:#f1c5c0!important;background:#fff6f5!important}.nps-remove:focus-visible{outline:3px solid rgba(180,35,24,.16);outline-offset:2px}.nps-head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.nps-restart-status{font-size:12px;color:var(--ink-2)}.nps-restart-status.error{color:#b42318}.nps-tunnel-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}.nps-tunnel-actions .btn{min-height:38px}.nps-tunnel-note{margin-top:10px}.nps-tunnel-error{color:#b42318}
+</style></head><body>
+<div class="app">{{NAV}}<main class="content">
+
+  <header class="masthead">
+    <div class="row">
+      <div>
+        <h1>内网穿透</h1>
+        <p class="meta">由 {{BRAND}} 承接 NAS 隧道 · 独立公网 IPv4 / IPv6 · nginx 按域名分流</p>
+      </div>
+    </div>
+  </header>
+
+  <section class="section first">
+    <div class="section-head">
+      <h2>面板入口</h2>
+      <span class="h-sub">HTTPS 域名入口，无需输入端口</span>
+    </div>
+    <div class="links" style="align-items:center">
+      <a class="btn" href="https://{{NPS_DOMAIN}}">打开 nps 面板（推荐）</a>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <h2>服务端</h2>
+      <div class="nps-head-actions"><span class="h-sub">nps 运行于本机</span><button class="btn quiet sm" type="button" id="nps-restart">重启 NPS</button><span class="nps-restart-status" id="nps-restart-status" role="status"></span></div>
+    </div>
+    <div class="tbl-wrap" tabindex="0" aria-label="服务端连接地址，可横向滚动"><table class="tbl nps-service-table">
+      <tr><th>服务</th><th>连接地址</th><th>访问方式与状态</th></tr>
+      <tr><td>VPS 公网 IPv4</td><td class="mono">{{PUB_IPV4}}</td><td>独立公网 IPv4 · nginx 80 / 443 · SSH</td></tr>
+      <tr><td>VPS 公网 IPv6</td><td class="mono">{{PUB_IPV6}}</td><td>公网 IPv6 · nginx 80 / 443</td></tr>
+      <tr><td>NAS 客户端接入（KCP）</td><td class="mono">{{PUB_IPV4}}:{{NPS_BRIDGE_PORT}} / UDP</td><td>{{S_NPS}} · NAS 使用 IPv4 建立隧道</td></tr>
+      <tr><td>NPS 管理面板（内部）</td><td class="mono">127.0.0.1:9402</td><td><span class="tag">仅 VPS 本机监听</span></td></tr>
+      <tr><td>NPS 管理面板（外网入口）</td><td><a href="https://{{NPS_DOMAIN}}">https://{{NPS_DOMAIN}}</a></td><td><span class="tag ok nps-external">外网域名入口</span> · 回源面板 9402</td></tr>
+    </table></div>
+    <p class="h-sub" style="margin-top:var(--s3)">
+      nps 的客户端 bridge 使用 KCP / UDP 9502；NAS 主动通过 IPv4 建立连接。
+      管理端 9402 与 HTTP 汇聚端 9403 只监听本机。公网 nginx 同时监听 IPv4 / IPv6 的 80 / 443，
+      按域名分别转发管理面板、NAS 服务和 9506 订阅服务。
+    </p>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>NAS 隧道</h2><span class="h-sub">更新于 {{NPS_UPDATED}} · 每分钟采集</span></div>
+    <div class="facts tight">
+      <div class="fact"><div class="k">在线客户端</div><div class="v">{{NPS_CONNECTED}} / {{NPS_CLIENTS}}</div></div>
+      <div class="fact"><div class="k">域名映射</div><div class="v">{{NPS_HOSTS}} 条</div></div>
+      <div class="fact"><div class="k">NAS 局域网地址</div><div class="v mono">{{NAS_LAN_IP}}</div></div>
+    </div>
+    <div class="tbl-wrap" tabindex="0" aria-label="NAS 域名映射，可横向滚动"><table class="tbl">
+      <thead><tr><th>服务</th><th>公网 HTTPS 入口</th><th>NAS 本机目标</th></tr></thead>
+      <tbody id="nps-live-tunnel-rows"><tr><td colspan="3">正在读取 NPS 隧道…</td></tr></tbody>
+    </table></div>
+    <p class="h-sub" style="margin-top:var(--s3)">公网 IPv4 / IPv6 → nginx 443 → nps HTTP 汇聚 9403 → NAS 的 IPv4 KCP 隧道 → 对应应用；NAS 无需公网 IPv6。</p>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>NAS 隧道配置</h2><span class="h-sub">在此修改后同步 NPS 与 nginx</span></div>
+    <div class="note nps-tunnel-note">支持 {{PRIMARY_DOMAIN}} 和 example.net 下的域名，推荐使用 {{PRIMARY_DOMAIN}}。保存会同步域名解析、HTTPS 证书、Nginx 分流、NAS 服务索引与订阅规则，并重启 NPS，触发 NPC 自动重连；恢复后请刷新页面，并在代理客户端更新订阅。也可点击「重启 NPS」单独发起重连。</div>
+    <div class="tbl-wrap" tabindex="0" aria-label="NAS 隧道配置，可横向滚动">
+      <table class="tbl nps-tunnel-table">
+        <thead><tr><th>ID</th><th>公网域名</th><th>目标地址</th><th>协议</th><th>路径</th><th>备注</th><th>状态</th><th>客户端</th><th>操作</th></tr></thead>
+        <tbody id="nps-tunnel-rows"><tr><td colspan="9">正在读取 NPS 隧道…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="nps-tunnel-actions">
+      <button class="btn quiet" id="nps-tunnel-add" type="button">新增隧道</button>
+      <button class="btn" id="nps-tunnel-save" type="button">保存隧道配置</button>
+      <span class="h-sub" id="nps-tunnel-status" role="status"></span>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><h2>客户端配置要点</h2></div>
+    <div class="tbl-wrap" tabindex="0" aria-label="客户端配置，可横向滚动"><table class="tbl nps-client-table">
+      <tr><th>配置内容</th><th>填写方式</th></tr>
+      <tr><td>安装位置</td><td>内网设备（不是 VPS）</td></tr>
+      <tr><td>server 地址</td><td class="mono">{{PUB_IPV4}}:{{NPS_BRIDGE_PORT}}（NAS 当前使用 IPv4）</td></tr>
+      <tr><td>接入方式</td><td>在 nps 面板「客户端」新增，复制生成的启动命令或配置文件</td></tr>
+      <tr><td>隧道映射</td><td>域名服务经 nginx 80 / 443；额外 TCP / UDP 转发可在 nps 新增，先核对下方端口占用</td></tr>
+      <tr><td>典型映射</td><td class="mono">请从下方实时表选择未占用端口</td></tr>
+    </table></div>
+    <p class="h-sub" style="margin-top:var(--s3)">
+      本机反向代理将 <span class="mono">*.{{PRIMARY_DOMAIN}}</span> 和 <span class="mono">*.example.net</span> 下已保存的服务域名指向对应内网端口，
+      已配置服务见 <a href="/nas">NAS 服务索引</a>。
+    </p>
+  </section>
+
+  <section class="section"><div class="section-head"><h2>端口占用</h2><div class="port-toolbar"><select id="ports-scope" aria-label="端口范围"><option value="business">业务与管理端口</option><option value="all">全部已绑定端口</option></select><button class="btn quiet" id="ports-refresh" type="button">刷新</button></div></div><p class="port-updated" id="ports-updated">正在读取系统端口…</p><div class="port-table-wrap" tabindex="0" aria-label="实时端口表，可横向滚动"><table class="tbl"><thead><tr><th>端口</th><th>协议</th><th>地址族</th><th>监听地址</th><th>服务 / 进程</th><th>监听 / 访问范围</th></tr></thead><tbody id="live-port-rows"></tbody></table></div><p class="h-sub" style="margin-top:12px">显示系统实际监听结果；双栈依据每个 socket 的 v6only 标记。公网验证另列实际地址族、方法和时间，NAS 在线状态来自 nps 客户端会话。本机使用独立公网地址，无需服务商端口映射。</p></section>
+
+  <p class="foot">本页可直接编辑 NAS 隧道并同步域名配置；NPS 原生管理面板位于 {{NPS_DOMAIN}}。</p>
+
+</main></div>
+<script>
+(function () {
+  "use strict";
+  var rows = document.getElementById("nps-tunnel-rows");
+  var status = document.getElementById("nps-tunnel-status");
+  var liveRows = document.getElementById("nps-live-tunnel-rows");
+  var endpoint = new URL("/api/nps/tunnels", location.href);
+  var restartEndpoint = new URL("/api/nps/restart", location.href);
+  var session = new URL(location.href).searchParams.get("sk");
+  if (session) endpoint.searchParams.set("sk", session);
+  if (session) restartEndpoint.searchParams.set("sk", session);
+  var tunnels = [];
+
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function field(value, name, type) {
+    return '<input data-field="' + name + '" type="' + (type || "text") + '" value="' + esc(value) + '">';
+  }
+  function render() {
+    rows.innerHTML = "";
+    if (!tunnels.length) {
+      rows.innerHTML = '<tr><td colspan="9">暂无 NPS 隧道</td></tr>';
+      renderLive();
+      return;
+    }
+    tunnels.forEach(function (tunnel, index) {
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td class="tunnel-id">' + esc(tunnel.id) + '</td>' +
+        '<td>' + field(tunnel.host, "host") + '</td>' +
+        '<td>' + field(tunnel.target, "target") + '</td>' +
+        '<td><select data-field="scheme"><option value="http"' + (tunnel.scheme === "http" ? " selected" : "") + '>HTTP</option><option value="https"' + (tunnel.scheme === "https" ? " selected" : "") + '>HTTPS</option></select></td>' +
+        '<td>' + field(tunnel.location || "/", "location") + '</td>' +
+        '<td>' + field(tunnel.remark, "remark") + '</td>' +
+        '<td class="tunnel-enabled"><label class="nps-toggle"><input data-field="enabled" aria-label="启用隧道" type="checkbox"' + (tunnel.enabled ? " checked" : "") + '><span class="nps-toggle-track" aria-hidden="true"></span><span class="nps-toggle-label">启用</span></label></td>' +
+        '<td class="tunnel-online">' + (tunnel.online ? '<span class="pill ok">在线</span>' : '<span class="tag">离线</span>') + '</td>' +
+        '<td class="tunnel-actions"><button class="btn quiet sm nps-remove" type="button" data-remove>删除</button></td>';
+      tr.querySelectorAll("[data-field]").forEach(function (el) {
+        el.addEventListener("input", function () {
+          var name = el.getAttribute("data-field");
+          tunnel[name] = el.type === "checkbox" ? el.checked : el.value;
+        });
+        el.addEventListener("change", function () {
+          var name = el.getAttribute("data-field");
+          tunnel[name] = el.type === "checkbox" ? el.checked : el.value;
+        });
+      });
+      tr.querySelector("[data-remove]").addEventListener("click", function () {
+        tunnels.splice(index, 1);
+        render();
+      });
+      rows.appendChild(tr);
+    });
+    renderLive();
+  }
+  function renderLive() {
+    if (!liveRows) return;
+    liveRows.innerHTML = "";
+    if (!tunnels.length) {
+      liveRows.innerHTML = '<tr><td colspan="3">暂无 NPS 隧道</td></tr>';
+      return;
+    }
+    tunnels.forEach(function (tunnel) {
+      var href = "https://" + String(tunnel.host || "");
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td>' + esc(tunnel.remark || tunnel.host) + '</td>' +
+        '<td><a href="' + esc(href) + '">' + esc(tunnel.host) + '</a></td>' +
+        '<td class="mono">' + esc(tunnel.target) + '</td>';
+      liveRows.appendChild(tr);
+    });
+  }
+  function load() {
+    status.textContent = "正在读取…";
+    fetch(endpoint.pathname + endpoint.search, { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (data) {
+        tunnels = (data && data.tunnels) || [];
+        render();
+        status.textContent = "已读取 " + tunnels.length + " 条";
+      })
+      .catch(function () { status.className = "h-sub nps-tunnel-error"; status.textContent = "读取失败，请刷新页面"; });
+  }
+  function scheduleTunnelRefresh() {
+    [2000, 5000, 10000, 20000, 35000, 50000].forEach(function (delay) {
+      setTimeout(load, delay);
+    });
+  }
+  document.getElementById("nps-tunnel-add").addEventListener("click", function () {
+    tunnels.push({ id: 0, host: "", target: "127.0.0.1:80", scheme: "http", location: "/", remark: "", enabled: true, online: false });
+    render();
+  });
+  document.getElementById("nps-tunnel-save").addEventListener("click", function () {
+    var button = this;
+    button.disabled = true;
+    status.className = "h-sub";
+    status.textContent = "正在保存并重载 NPS / nginx…";
+    fetch(endpoint.pathname + endpoint.search, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tunnels: tunnels })
+    })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (data) {
+          if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+          return data;
+        });
+      })
+      .then(function (data) {
+        tunnels = data.tunnels || [];
+        render();
+        status.textContent = "保存成功；已发起 NPS 重连请求，NPC 将自动重连，请稍后刷新页面";
+        scheduleTunnelRefresh();
+      })
+      .catch(function (e) {
+        status.className = "h-sub nps-tunnel-error";
+        status.textContent = "保存失败：" + e.message;
+      })
+      .finally(function () { button.disabled = false; });
+  });
+  document.getElementById("nps-restart").addEventListener("click", function () {
+    var button = this;
+    var hint = document.getElementById("nps-restart-status");
+    button.disabled = true;
+    hint.className = "nps-restart-status";
+    hint.textContent = "正在重启…";
+    fetch(restartEndpoint.pathname + restartEndpoint.search, { method: "POST" })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (data) {
+          if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+          return data;
+        });
+      })
+      .then(function (data) {
+         hint.textContent = data.message || "已发起 NPS 重连请求，NPC 将自动重连，请稍后刷新页面";
+        load();
+         scheduleTunnelRefresh();
+      })
+      .catch(function (e) {
+        hint.className = "nps-restart-status error";
+        hint.textContent = "重启失败：" + e.message;
+      })
+      .finally(function () { button.disabled = false; });
+  });
+  load();
+}());
+</script>
+</body></html>

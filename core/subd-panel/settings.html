@@ -1,0 +1,64 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>账号设置 · {{BRAND}}</title>
+<style>{{CSS}}</style></head><body>
+<div class="app">{{NAV}}<main class="content">
+
+  <header class="masthead">
+    <div class="row">
+      <div>
+        <h1>账号设置</h1>
+        <p class="meta">{{BRAND}} · 看板登录凭据</p>
+      </div>
+    </div>
+  </header>
+
+  <div class="split">
+    <main>
+      <section class="section first">
+        <div class="section-head">
+          <h2>修改凭据</h2>
+          <span class="h-sub">保存后立即生效，无需重启</span>
+        </div>
+        {{MSG}}
+        <form method="get" action="{{ACTION}}">
+          <div class="field">
+            <label for="cur">当前密码（验证身份）</label>
+            <input type="password" id="cur" name="cur" required autocomplete="current-password">
+          </div>
+          <div class="field">
+            <label for="uid">新账号</label>
+            <input type="text" id="uid" name="username" value="{{CUR_USER}}" autocomplete="username" spellcheck="false">
+            <p class="h-sub" style="margin-top:var(--s1)">留空则保持不变</p>
+          </div>
+          <div class="field">
+            <label for="pw">新密码</label>
+            <input type="password" id="pw" name="password" autocomplete="new-password">
+            <p class="h-sub" style="margin-top:var(--s1)">至少 6 位；留空则保持不变</p>
+          </div>
+          <div class="field">
+            <label for="pw2">确认新密码</label>
+            <input type="password" id="pw2" name="password2" autocomplete="new-password">
+          </div>
+          <button class="btn" type="submit">保存修改</button>
+        </form>
+      </section>
+    </main>
+
+    <aside>
+      <section class="section first">
+        <div class="section-head"><h2>当前凭据</h2></div>
+        <table class="tbl">
+          <tr><th>项</th><th>值</th></tr>
+          <tr><td>账号</td><td class="mono">{{CUR_USER}}</td></tr>
+          <tr><td>密码</td><td class="mono">{{CUR_PASS}}</td></tr>
+        </table>
+        <p class="h-sub" style="margin-top:var(--s3)">密码仅显示首尾各 2 位。凭据写入 VPS 的 <code>/etc/subd/config.json</code>。</p>
+      </section>
+    </aside>
+  </div>
+
+  <p class="foot">忘记密码时，可直接在 VPS 上编辑 <code>/etc/subd/config.json</code> 的 <code>AdminPassword</code>，再执行 <code>systemctl restart subd</code></p>
+
+</main></div>
+</body></html>

@@ -1,0 +1,98 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>代理访问统计 · {{BRAND}}</title>
+<style>{{CSS}}
+.source-meta{display:block;font:11px/1.6 system-ui,sans-serif;color:var(--muted,#64748b);margin-top:3px;white-space:normal}.source-location{min-width:210px;max-width:300px}.source-ips,.source-target{overflow-wrap:anywhere;white-space:normal;max-width:370px}.source-ips{min-width:200px}.source-note{max-width:95ch;line-height:1.7}.source-detail{margin-top:4px}.source-detail summary{cursor:pointer;color:var(--muted,#64748b);font-size:12px}.source-detail p{margin:5px 0 0;font-size:12px;line-height:1.65}.source-alert{color:#8a5a00}.source-caption{margin-bottom:12px}
+#access-sources table{min-width:1440px}#access-sources td:first-child{min-width:240px}#access-sources td:nth-child(4){min-width:110px}#access-sources .num,#access-sources td:last-child{white-space:nowrap}#access-sources .num{min-width:85px}#access-sources td:last-child{min-width:130px}#access-targets table{min-width:960px}#access-targets .num{white-space:nowrap}
+</style></head><body>
+<div class="app">{{NAV}}<main class="content">
+
+  <header class="masthead">
+    <div class="row">
+      <div>
+        <h1>代理访问统计</h1>
+        <p class="meta">连接级统计 · 最近 30 天 · 更新于 {{AG_UPDATED}}</p>
+      </div>
+      <div class="tools">{{AG_LEGEND}}</div>
+    </div>
+  </header>
+
+  <!-- 概览 -->
+  <section class="section first">
+    <div class="facts tight ag-facts">
+      <div class="fact"><div class="k">当前连接</div><div class="v">{{AG_ACTIVE}}</div>
+        <div class="k">{{AG_ACTIVE_IPS}} 个客户端</div></div>
+      <div class="fact"><div class="k">实时上行</div><div class="v up">{{AG_RATE_UP}}</div></div>
+      <div class="fact"><div class="k">实时下行</div><div class="v down">{{AG_RATE_DOWN}}</div></div>
+      <div class="fact"><div class="k">累计上行</div><div class="v up">{{AG_UP}}</div></div>
+      <div class="fact"><div class="k">累计下行</div><div class="v down">{{AG_DOWN}}</div></div>
+      <div class="fact"><div class="k">历史连接</div><div class="v">{{AG_CONNS}}</div></div>
+    </div>
+  </section>
+
+  <!-- 近 24 小时 -->
+  <section class="section tight">
+    <div class="section-head">
+      <h2>近 24 小时流量</h2>
+      <span class="h-sub">悬停查看每小时用量</span>
+    </div>
+    {{AG_HOURLY}}
+  </section>
+
+  <!-- 流量排行 -->
+  <section class="section tight">
+    <div class="section-head">
+      <h2>流量排行</h2>
+      <span class="h-sub">{{AG_LEGEND}}</span>
+    </div>
+    {{AG_BARS}}
+  </section>
+
+  <section class="section tight" id="access-sources">
+    <div class="section-head"><h2>访问明细 · 接入来源</h2><span class="h-sub">完整来源 IP · 在线优先</span></div>
+    <p class="h-sub source-note source-caption">这里记录连接到 VPS 的真实对端地址。若前面还有机场、VPN、路由器或其他中继，显示其出口 IP；同一公网 IP 下的多台设备无法仅靠 IP 区分。地区是 IP 数据库估计，不能精确到设备、街道或实时 GPS。</p>
+    <table class="tbl compact"><thead><tr><th>来源 IP / 地址族</th><th>当前状态</th><th>地区与查询时间</th><th>接入协议</th><th>运营商 / ASN</th><th class="num">上行</th><th class="num">下行</th><th class="num">连接</th><th>最近 / 首次活跃</th></tr></thead><tbody>{{AG_TABLE}}</tbody></table>
+  </section>
+  <section class="section tight" id="access-targets">
+    <div class="section-head"><h2>访问明细 · 访问目标</h2><span class="h-sub">累计流量排序 · 最多 100 项</span></div>
+    <p class="h-sub source-note source-caption">目标域名与接入来源分别展示；观测次数来自连接快照，不等于网页访问次数。来源关联仅保留近 30 天各 IP 最常用的 60 个域名，因此不代表全部历史。HTTPS 的完整 URL 和页面内容不可见。</p>
+    <table class="tbl compact"><thead><tr><th>目标域名 / IP 直连</th><th class="num">上行</th><th class="num">下行</th><th class="num">观测次数</th><th>曾连接的来源 IP</th></tr></thead><tbody>{{AG_TARGETS}}</tbody></table>
+  </section>
+
+  <!-- 三栏分布 -->
+  <div class="ag-grid">
+    <section class="section tight">
+      <div class="section-head"><h2>热门域名</h2></div>
+      {{AG_HOSTS}}
+    </section>
+    <section class="section tight">
+      <div class="section-head"><h2>出口链路</h2></div>
+      {{AG_CHAINS}}
+    </section>
+    <section class="section tight">
+      <div class="section-head"><h2>命中规则</h2></div>
+      {{AG_RULES}}
+    </section>
+  </div>
+
+  <section class="section tight">
+    <div class="section-head"><h2>入站协议</h2></div>
+    <div class="ag-single">{{AG_INBOUNDS}}</div>
+  </section>
+
+  <section class="section tight">
+    <div class="section-head"><h2>口径</h2></div>
+    <p class="h-sub" style="line-height:1.7;max-width:64ch">
+      数据来自 sing-box 的 Clash API 连接快照，常驻采集器每 15 秒核对一次，
+      对被采到的连接按字节增量累加；两次采样之间已结束的短连接可能漏计。<br>
+      <b>看得到</b>：客户端 IP、连接时刻、上行/下行字节、访问的域名（DNS 层）、
+      命中的分流规则、出口链路、入站协议。<br>
+      <b>看不到</b>：完整 URL、HTTPS 内容、具体页面 —— 这些需要 TLS 中间人解密，不做。<br>
+      走 IP 直连、没有域名的流量会归入「（IP 直连）」。一个 IP 不等于一个人或一台设备，共享 NAT 与中继会合并身份；更换网络也可能产生新的 IP 记录。地区通过服务器后台限频查询并缓存，页面请求本身不会外查。
+    </p>
+  </section>
+
+</main></div>
+<script>{{SPARK_JS}}</script>
+<meta http-equiv="refresh" content="60">
+</body></html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>服务入口 · {{BRAND}}</title>
+<style>{{CSS}}</style></head><body>
+<div class="app">{{NAV}}<main class="content">
+
+  <header class="masthead">
+    <div class="row">
+      <div>
+        <h1>{{BRAND}}</h1>
+        <p class="meta">代理与内网穿透服务 · {{PUB_IPV4}} · 数据更新于 {{TS}}</p>
+      </div>
+    </div>
+  </header>
+
+  <section class="section first">
+    <div class="section-head">
+      <h2>入口</h2>
+      <span class="h-sub">本页仅罗列入口，不提供订阅内容</span>
+    </div>
+    <div class="entries">
+      <a class="entry" href="/login">
+        <span>
+          <span class="t">看板与登录</span>
+          <span class="d">流量用量、带宽测速历史、解锁链路、服务状态；登录后显示订阅地址</span>
+        </span>
+        <span class="p">/login</span>
+      </a>
+      <a class="entry" href="/nps">
+        <span>
+          <span class="t">内网穿透</span>
+          <span class="d">把内网设备端口通过 VPS 暴露到公网，面板入口与客户端配置要点</span>
+        </span>
+        <span class="p">/nps</span>
+      </a>
+      <a class="entry" href="/sub?token=…">
+        <span>
+          <span class="t">代理订阅</span>
+          <span class="d">Clash / sing-box / 小火箭 / v2rayN 自动识别，需带 token</span>
+        </span>
+        <span class="p">/sub?token=…</span>
+      </a>
+      <a class="entry" href="{{MONITOR_URL}}">
+        <span>
+          <span class="t">监控面板</span>
+          <span class="d">Cloudflare 侧 VPS 探针监控（独立应用、独立登录）</span>
+        </span>
+        <span class="p">monitor</span>
+      </a>
+      <a class="entry" href="{{AUTH_TAG}}">
+        <span>
+          <span class="t">{{AUTH_LABEL}}</span>
+          <span class="d">{{AUTH_DESC}}</span>
+        </span>
+        <span class="p">{{AUTH_TAG}}</span>
+      </a>
+      <a class="entry" href="/settings">
+        <span>
+          <span class="t">账号设置</span>
+          <span class="d">在页面里直接修改看板登录的账号与密码，改完立即生效</span>
+        </span>
+        <span class="p">/settings</span>
+      </a>
+    </div>
+  </section>
+
+  <p class="foot">登录入口 <code>/login</code> · 登出 <code>/logout</code> · 健康检查 <code>/healthz</code><br>
+  订阅链接 <code>/sub?token=…</code> 不需要登录（客户端只认 token）</p>
+
+</main></div>
+<meta http-equiv="refresh" content="60">
+</body></html>

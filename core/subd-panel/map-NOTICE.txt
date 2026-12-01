@@ -1,0 +1,31 @@
+Oregon dashboard geographic resources
+
+Displayed mainland, Taiwan, Hong Kong, Macau and Diaoyu Island geometry:
+The public registered ECharts china map from
+https://www.itdog.cn/ping/<target-ip>
+All 35 source features are retained in the displayed SVG, using ECharts'
+default geographic aspect scale of 0.75. No default text labels are drawn.
+The reference dataset is retained in reference/itdog-registered-map.json.
+
+Independent probe geolocation:
+Alibaba DataV public geographic dataset
+https://geo.datav.aliyun.com/areas_v3/bound/100000_full.json
+The complete original GeoJSON is retained without removing source rings.
+
+South China Sea canonical inset:
+Apache ECharts, src/coord/geo/fix/nanhai.ts
+https://github.com/apache/echarts/blob/master/src/coord/geo/fix/nanhai.ts
+Copyright The Apache Software Foundation.
+Licensed under the Apache License, Version 2.0; see echarts-LICENSE.txt.
+Modified for this dashboard: original twelve polygons are scaled and positioned
+in an SVG inset. Nine separate boundary segments, coastline, islands and frame
+are preserved. Coordinate arrays were compared with the upstream source.
+
+The UI is original. ITDOG's logo and advertisements are not reused.
+Real measurements use its normal public task and WebSocket flow, separately
+from the map geometry. Human CAPTCHA requirements are surfaced for the owner;
+the client does not solve CAPTCHAs. The unchanged first-party token engine and
+its source URL/hash are recorded in itdog-engine-source.json.
+
+Map colors represent only the actual available observations. A region without
+observations remains unmeasured; geographic outlines do not imply probe coverage.
