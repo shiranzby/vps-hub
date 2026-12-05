@@ -67,6 +67,19 @@ install_one() {
 
   python3 "$HELPER_PY" mark-installed "$STATE_FILE" "$pdir/plugin.json"
   log "插件安装完成: $pid"
+  refresh_subd_panel_if_installed "$pid"
+}
+
+refresh_subd_panel_if_installed() {
+  local changed_pid="${1:-}"
+  if [[ "$changed_pid" != "subd-panel" ]] && plugin_is_installed "subd-panel"; then
+    local subd_apply
+    subd_apply="$(plugin_dir "subd-panel")/apply.sh"
+    if [[ -x "$subd_apply" ]]; then
+      log "自动同步 subd-panel 侧边栏与插件挂载状态"
+      VPS_HUB_DIR="$HUB_DIR" VPS_HUB_STATE_FILE="$STATE_FILE" bash "$subd_apply" "$STATE_FILE" || true
+    fi
+  fi
 }
 
 cmd_install() {
@@ -114,6 +127,7 @@ cmd_remove() {
     fi
     python3 "$HELPER_PY" mark-removed "$STATE_FILE" "$pid"
     log "插件已卸载: $pid"
+    refresh_subd_panel_if_installed "$pid"
   done
 }
 

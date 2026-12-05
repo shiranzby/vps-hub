@@ -1,0 +1,11 @@
+{
+  "id": "outbound-guard",
+  "name": "出站流量保护插件",
+  "version": "1.0.0",
+  "category": "guard",
+  "type": "panel",
+  "requires": ["subd-panel"],
+  "slots": ["sidebar:50"],
+  "config_keys": ["outbound_guard_state_file"],
+  "description": "读取本机出站限额账本（如 GCP 190 GiB/月），在右侧栏渲染出站保护卡片并同步至月流量与订阅信息。"
+}

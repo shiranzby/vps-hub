@@ -78,8 +78,11 @@ curl -fsSL https://raw.githubusercontent.com/shiranzby/vps-hub/main/install.sh |
 | 服务插件 | 配套 `-web` 插件 | 默认端口 / 协议 | 关键可配置参数（`vpsctl config set`） | 备份路径（`backup_paths`） |
 |---|---|---|---|---|
 | `panel-core` | （底座本身） | `127.0.0.1:9506` TCP | `listen`, `admin_user`, `admin_password`, `session_secret` | `/etc/vps-hub/vps.json` |
-| `sing-box` | `sing-box-web` | `443` TCP (VLESS)<br>`9501` UDP (Hy2) | `vless_port`, `hy2_port`, `node_name`, `node_host`, `sni`, `uuid`, `hy2_password`, `hy2_obfs` | `/etc/sing-box` |
+| `subd-panel` | （链路看板底座） | `127.0.0.1:9506` TCP | `listen`, `brand_name`, `profile_title`, `subscribe_host`, `traffic_gb`, `expire_date` | `/etc/subd` |
+| `sing-box` | `sing-box-web` | `443` TCP (VLESS)<br>`9501` UDP (Hy2) | `vless_port`, `hy2_port`, `node_name`, `node_host`, `sni`, `loopback_domains`, `dns_server` | `/etc/sing-box` |
 | `nps` | `nps-web` | `9502` UDP/TCP (桥接)<br>`127.0.0.1:9402` (管理)<br>`127.0.0.1:9403` (汇聚) | `bridge_type` (`kcp`/`tcp`), `bridge_port`, `http_proxy_port`, `web_port`, `web_username`, `web_password`, `disconnect_timeout` | `/opt/nps/conf` |
+| `nas-index` | （挂载至 `subd-panel`） | 无独立监听 | `nas_local_ip`, `edit_token`（安装后侧边栏才出现 `/nas` 并注入订阅回源规则） | `/var/lib/nasidx` |
+| `agent-stats` | （挂载至 `subd-panel`） | 无独立监听 | 无（安装后侧边栏才出现 `/agent` 代理访问统计） | `/var/lib/agentstats` |
 | `easytier` | `easytier-web` | `11010` TCP/UDP<br>`11012` TCP (WS) | `hostname`, `ipv4`, `network_name`, `network_secret`, `port`, `ws_port`, `enable_kcp_proxy`, `relay_all_peer_rpc` | `/opt/easytier/config.toml` |
 | `rustdesk` | `rustdesk-web` | `21115-21119` TCP<br>`21116` UDP | `relay_host`, `key_only`, `always_use_relay` | `/opt/rustdesk/id_ed25519*` |
 | `wireguard` | `wireguard-web` | `51820` UDP | `address`, `listen_port`, `private_key`, `public_key`, `peers_json` | `/etc/wireguard` |

@@ -1,0 +1,14 @@
+{
+  "id": "nas-index",
+  "name": "NAS 服务索引模块",
+  "category": "nas",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "为 subd-panel 链路看板按需挂载「NAS 服务索引 (/nas)」侧边栏页面、连通性探测接口与订阅回源域名规则",
+  "requires": ["subd-panel"],
+  "backup_paths": ["/var/lib/nasidx"],
+  "config_schema": [
+    { "key": "nas_local_ip", "label": "NAS 局域网地址（展示用）", "type": "string", "default": "192.168.1.100", "required": true },
+    { "key": "edit_token", "label": "NAS 服务列表独立编辑口令（可选，留空仅认面板登录态）", "type": "password", "default": "" }
+  ]
+}

@@ -150,10 +150,19 @@ func readMem() (usedMB, totalMB int64) {
 func readTrafficState() trafficState {
 	var t trafficState
 	b, err := os.ReadFile(trafficStatePath)
-	if err != nil {
+	if err == nil {
+		_ = json.Unmarshal(b, &t)
 		return t
 	}
-	_ = json.Unmarshal(b, &t)
+	if p := strings.TrimSpace(cfg.OutboundGuardStateFile); p != "" {
+		if gb, gerr := os.ReadFile(p); gerr == nil {
+			var gs outboundGuardState
+			if json.Unmarshal(gb, &gs) == nil && gs.CapBytes > 0 {
+				t.PeriodUp = gs.UsedBytes
+				t.ResetDay = 1
+			}
+		}
+	}
 	return t
 }
 
@@ -215,7 +224,7 @@ func collectVPSOverview() vpsOverview {
 
 	o := vpsOverview{
 		Node:     brandName(),
-		Region:   "Japan, JP",
+		Region:   defaultRegionName(),
 		OS:       readOSName(),
 		Kernel:   readKernel(),
 		CPUModel: readCPUModel(),

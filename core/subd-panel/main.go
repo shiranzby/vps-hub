@@ -103,11 +103,19 @@ type Config struct {
 	// NAS 服务索引页的编辑口令（并入的 nasidx 用）。为空则只认登录会话。
 	EditToken string `json:"EditToken"`
 	// 通用脱敏部署字段（由 vps-hub /etc/subd/config.json 注入）
-	BrandName     string `json:"brand_name"`
-	PublicIPv4    string `json:"public_ipv4"`
-	NPSDomain     string `json:"nps_domain"`
-	NPSBridgePort int    `json:"nps_bridge_port"`
-	NASLocalIP    string `json:"nas_local_ip"`
+	BrandName      string   `json:"brand_name"`
+	ProfileTitle   string   `json:"profile_title"`
+	ProxyGroup             string   `json:"proxy_group"`
+	DirectSubHost          string   `json:"direct_sub_host"`
+	DirectSubBase          string   `json:"direct_sub_base"`
+	DirectOnly             bool     `json:"direct_only"`
+	OutboundGuardStateFile string   `json:"outbound_guard_state_file"`
+	PublicIPv4     string   `json:"public_ipv4"`
+	NPSDomain      string   `json:"nps_domain"`
+	NPSBridgePort  int      `json:"nps_bridge_port"`
+	NASLocalIP     string   `json:"nas_local_ip"`
+	EnabledPlugins []string `json:"enabled_plugins"`
+	VpsStateFile   string   `json:"vps_state_file"`
 }
 
 //go:embed rules_inline.json
@@ -147,6 +155,13 @@ func brandName() string {
 		return strings.TrimSpace(cfg.BrandName)
 	}
 	return "VPS-Panel"
+}
+
+func profileTitle() string {
+	if strings.TrimSpace(cfg.ProfileTitle) != "" {
+		return strings.TrimSpace(cfg.ProfileTitle)
+	}
+	return brandName()
 }
 
 func npsDomain() string {
@@ -452,7 +467,15 @@ type nodeEP struct {
 //
 //	DNS 的 detour、route 的 final、所有规则的目标、以及 Surge/QuanX 段的组名。
 //	任何一处漏改都会导致「引用了不存在的组」→ 整份配置加载失败，所以统一走这个常量。
-const proxyGroup = "VPS-Proxy"
+func proxyGroupName() string {
+	if s := strings.TrimSpace(cfg.ProxyGroup); s != "" {
+		return s
+	}
+	if b := strings.TrimSpace(cfg.BrandName); b != "" {
+		return b
+	}
+	return "VPS-Proxy"
+}
 
 // name 是该接入点在订阅里的名字，如 HY2 · UDP · v4+v6 / VLESS · TCP · v6。
 // 节点数只有一台机器时，前缀（HK-VPS）纯属噪音，所以 cfg.Nodes[i].Name 留空即可。
@@ -642,11 +665,11 @@ func singBoxConfig(base string) map[string]any {
 		// VPS→自己的回环（LXC 无 hairpin NAT），表现为连上即断。
 		map[string]any{"ip_cidr": selfCIDRs(), "outbound": "DIRECT"},
 		map[string]any{"clash_mode": "Direct", "outbound": "DIRECT"},
-		map[string]any{"clash_mode": "Global", "outbound": proxyGroup},
+		map[string]any{"clash_mode": "Global", "outbound": proxyGroupName()},
 		map[string]any{"ip_is_private": true, "outbound": "DIRECT"},
 	}
 	for _, host := range nasProxyHostnames() {
-		rules = append(rules, map[string]any{"domain": []string{host}, "outbound": proxyGroup})
+		rules = append(rules, map[string]any{"domain": []string{host}, "outbound": proxyGroupName()})
 	}
 	// A 方案：与 clash 侧同步——删掉 openai/netflix/youtube/google/telegram(域名) 和 proxy-domain
 	// 这些「境外域名 → PROXY」的 rule_set。route 的 final 本身就是 PROXY，
@@ -664,7 +687,7 @@ func singBoxConfig(base string) map[string]any {
 		"log": map[string]any{"level": "warn", "timestamp": true},
 		"dns": map[string]any{
 			"servers": []any{
-				map[string]any{"tag": "dns-remote", "type": "https", "server": "1.1.1.1", "path": "/dns-query", "detour": proxyGroup},
+				map[string]any{"tag": "dns-remote", "type": "https", "server": "1.1.1.1", "path": "/dns-query", "detour": proxyGroupName()},
 				map[string]any{"tag": "dns-direct", "type": "udp", "server": "223.5.5.5"},
 			},
 			"rules": []any{
@@ -680,7 +703,7 @@ func singBoxConfig(base string) map[string]any {
 		"route": map[string]any{
 			"rule_set":                ruleSets,
 			"rules":                   rules,
-			"final":                   proxyGroup,
+			"final":                   proxyGroupName(),
 			"auto_detect_interface":   true,
 			"default_domain_resolver": "dns-remote",
 		},
@@ -721,7 +744,7 @@ func buildSingBoxGroups(hy2Tags, vlessTags []string, residential string, info []
 			"type": "selector", "tag": "📊 账号信息", "default": def, "outbounds": out,
 		})
 	}
-	outs = append(outs, map[string]any{"type": "selector", "tag": proxyGroup, "outbounds": toAny(append([]string{"auto"}, all...)), "default": "auto"})
+	outs = append(outs, map[string]any{"type": "selector", "tag": proxyGroupName(), "outbounds": toAny(append([]string{"auto"}, all...)), "default": "auto"})
 	outs = append(outs, map[string]any{
 		"type": "urltest", "tag": "auto", "outbounds": toAny(all),
 		"url": "https://www.gstatic.com/generate_204", "interval": "5m", "tolerance": 50,
@@ -744,7 +767,7 @@ func buildSingBoxGroups(hy2Tags, vlessTags []string, residential string, info []
 // 每条做成一个假节点，客户端会把组内成员渲染成卡片（主流机场都是这么展示的）。
 // 时间每生成一次订阅就重算，所以卡片上的刷新时间永远是最近一次。
 func infoCards() []string {
-	used, total, expire, pct := trafficInfo()
+	used, total, _, pct := trafficInfo()
 	remainGB := float64(total)/(1<<30) - float64(used)/(1<<30)
 	if remainGB < 0 {
 		remainGB = 0
@@ -752,7 +775,6 @@ func infoCards() []string {
 	return []string{
 		fmt.Sprintf("剩余流量 %.0f GB", remainGB),
 		fmt.Sprintf("已用 %d%%", pct),
-		fmt.Sprintf("套餐到期 %s", time.Unix(expire, 0).In(bjLoc).Format("2006-01-02")),
 		fmt.Sprintf("更新于 %s", time.Now().In(bjLoc).Format("01-02 15:04")),
 	}
 }
@@ -785,6 +807,9 @@ func selfCIDRs() []string {
 // 把它们放进 VPS-Panel 规则组，才能让代理链路承接 Nginx → NPS → NPC 的回源。
 // 只接收域名，不把服务索引中的 IP 字面量加入域名规则。
 func nasProxyHostnames() []string {
+	if !pluginEnabled("nas-index") {
+		return nil
+	}
 	services, err := loadNasServices()
 	if err != nil {
 		log.Printf("load NAS proxy hostnames: %v", err)
@@ -849,7 +874,7 @@ func buildSingBoxRules() ([]any, []any, string) {
 	}
 	outbound := func(t string) string {
 		if t == "PROXY" {
-			return proxyGroup
+			return proxyGroupName()
 		}
 		return t
 	}
@@ -1031,20 +1056,22 @@ func clashYAML(base string) string {
 	// HY2 排前：IPv4 的 TCP 到本机被阻断，只有 HY2 的 UDP 能通；VLESS 仅 v6 可用，作备用
 	// 第一个成员即默认项：放 HY2 而不是 auto —— HY2 走 UDP，v4/v6 都通，
 	// 而 auto 可能测速选中只能走 v6 的 VLESS，在没有 IPv6 的网络里直接不可用。
-	w("  - name: %s\n    type: select\n    proxies: [%s, auto, %s, DIRECT]\n", proxyGroup, names("HY2"), names("VLESS"))
-	w("  - name: auto\n    type: url-test\n    url: https://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n    proxies: [%s, %s]\n", names("HY2"), names("VLESS"))
+	w("  - name: %s\n    type: select\n    proxies: [%s, auto, %s, DIRECT]\n", proxyGroupName(), names("HY2"), names("VLESS"))
+	w("  - name: auto\n    type: url-test\n    hidden: true\n    url: https://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n    proxies: [%s, %s]\n", names("HY2"), names("VLESS"))
 	// 🔴 分组不是越多越好：只有单台 VPS 的两个协议入口时，
 	//    Google/YouTube/Netflix/Telegram 这类"按服务分流"的组最终都指向同一个节点，
 	//    既没有实际分流能力，又把客户端界面塞满。故只在真正需要时建组：
 	//      - OpenAI 组：仅当配置了住宅/家宽 IP 出口时才有意义（机房 IP 会被 OpenAI 风控）；
-	//      - 漏网之鱼组：MATCH 的兜底目标，保留是为了让用户一键在「代理/直连」间切换。
+	//      - 漏网之鱼组：MATCH 的兜底目标，默认 hidden: true 保持客户端极简界面（仅显示账号信息 + 主节点组）。
 	//    其余按服务分组一律不建，对应规则直接指向 PROXY。
 	if hasRes {
 		w("  - name: OpenAI\n    type: select\n    proxies: [\"%s\", auto, %s, %s, DIRECT]\n",
 			cfg.Residential.Name, names("HY2"), names("VLESS"))
 	}
-	// 漏网之鱼：MATCH 指向它。默认 PROXY（境外未知站点走代理），可一键切 DIRECT。
-	w("  - name: 漏网之鱼\n    type: select\n    proxies: [%s, DIRECT]\n", proxyGroup)
+	// 漏网之鱼：MATCH 指向它。默认 PROXY（境外未知站点走代理），隐藏减少界面干扰。
+	w("  - name: 漏网之鱼\n    type: select\n    hidden: true\n    proxies: [%s, DIRECT]\n", proxyGroupName())
+	// GLOBAL：显式声明并隐藏，避免 Mihomo 自动生成包含全部节点/信息卡片的 14 项冗余 GLOBAL 组。
+	w("  - name: GLOBAL\n    type: select\n    hidden: true\n    proxies: [%s, DIRECT]\n", proxyGroupName())
 
 	w("\nrules:\n")
 	// 本机自身地址直连：客户端把本机当节点时，访问本机公网 IP 会形成
@@ -1058,11 +1085,11 @@ func clashYAML(base string) string {
 		w("  - IP-CIDR6,%s/128,DIRECT,no-resolve\n", v6)
 	}
 	// 面板域名走代理（CF 入口国内直连会被 RST）
-	w("  - DOMAIN-SUFFIX,%s,%s\n", config_host(), proxyGroup)
+	w("  - DOMAIN-SUFFIX,%s,%s\n", config_host(), proxyGroupName())
 	// NAS 域名也必须由 VPS-Panel 承接：解析结果是 VPS 自己的公网地址，
 	// 客户端直连会绕过 Nginx → NPS → NPC，导致同局域网设备无法打开 NAS 服务。
 	for _, host := range nasProxyHostnames() {
-		w("  - DOMAIN,%s,%s\n", host, proxyGroup)
+		w("  - DOMAIN,%s,%s\n", host, proxyGroupName())
 	}
 	// 内网 / 私有地址
 	w("  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve\n")
@@ -1092,7 +1119,7 @@ func clashYAML(base string) string {
 		}
 		tgt := r[2]
 		if tgt == "PROXY" {
-			tgt = proxyGroup
+			tgt = proxyGroupName()
 		}
 		if r[3] != "" {
 			w("  - %s,%s,%s,%s\n", r[0], r[1], tgt, r[3])
@@ -1149,7 +1176,7 @@ func writeSub(w http.ResponseWriter, r *http.Request, body string, contentType s
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Subscription-Userinfo", userInfoHeader())
 	w.Header().Set("Profile-Update-Interval", "12")
-	title := "🇯🇵 | 日本"
+	title := profileTitle()
 	if isHY29501Profile(r.URL.Query().Get("profile")) {
 		title += " · HY2 9501"
 	}
@@ -1932,7 +1959,17 @@ func domainSubURL() string {
 	if len(cfg.Tokens) > 0 {
 		token = cfg.Tokens[0]
 	}
-	return "https://" + config_host() + "/sub?token=" + url.QueryEscape(token)
+	if base := strings.TrimRight(strings.TrimSpace(cfg.DirectSubBase), "/"); base != "" {
+		return base + "/sub?token=" + url.QueryEscape(token)
+	}
+	h := strings.TrimSpace(cfg.DirectSubHost)
+	if h == "" {
+		h = strings.TrimSpace(cfg.NodeDomain)
+	}
+	if h == "" {
+		h = config_host()
+	}
+	return "https://" + h + "/sub?token=" + url.QueryEscape(token)
 }
 
 // maskToken 把 ?token=xxx 里的值换成等长的 *，用于游客态展示：
@@ -2139,9 +2176,16 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	// 就会拼成 /vpn/logout?sk=旧&sk=新 —— 既立刻登出、又让 Query().Get("sk")
 	// 取到作废的旧串，表现为"密码正确却永远停在游客页"。
 	next = sanitizeNext(next)
-	// 把会话写进 URL（Worker 透传查询串），保证经 CDN 也能保持登录态。
-	// 用 200 + meta refresh 而不是 302：前置的 Cloudflare Worker 只放行 2xx/4xx，
-	// 3xx 会被判为上游故障返回 502。
+	// 直接渲染目标页（或无感前端切换），绝不展示「登录成功，正在跳转…」白屏中间页。
+	// 同时保持 200 OK，避免前置 Cloudflare Worker 把 3xx 判为 502。
+	if next == "/" {
+		q := r.URL.Query()
+		q.Set("sk", sess)
+		r.URL.Path = "/"
+		r.URL.RawQuery = q.Encode()
+		renderDashboard(w, r, "")
+		return
+	}
 	sep := "?"
 	if strings.Contains(next, "?") {
 		sep = "&"
@@ -2149,11 +2193,7 @@ func loginHandler(w http.ResponseWriter, r *http.Request) {
 	target := next + sep + "sk=" + url.QueryEscape(sess)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	fmt.Fprintf(w, `<!DOCTYPE html><html><head><meta charset="utf-8">
-<meta http-equiv="refresh" content="0;url=%s">
-<title>登录成功</title></head><body style="font-family:sans-serif;padding:40px;text-align:center">
-<p>登录成功，正在跳转…</p><p><a href="%s">若无反应请点这里</a></p>
-</body></html>`, target, target)
+	fmt.Fprintf(w, `<!DOCTYPE html><html><head><meta charset="utf-8"><script>location.replace(%q)</script></head><body></body></html>`, target)
 }
 
 func logoutHandler(w http.ResponseWriter, r *http.Request) {
@@ -2161,25 +2201,16 @@ func logoutHandler(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookieName); err == nil {
 		revokeSession(c.Value)
 	}
-	// URL 上可能叠了多个 sk（旧版本会累积），必须逐个作废 ——
-	// Query().Get("sk") 只取第一个，漏掉的串仍然有效。
 	for _, sk := range r.URL.Query()["sk"] {
 		if sk != "" {
 			revokeSession(sk)
 		}
 	}
 	clearSessionCookie(w, r)
-	// 用 200 + meta refresh 跳回干净的 /login：
-	//  · 3xx 会被前置 Cloudflare Worker 判为上游故障（502）；
-	//  · 若像旧版那样就地渲染登录页，地址栏会留着 /vpn/logout?sk=…，
-	//    用户再登录时 next 又被推回 logout → 登录完立刻登出，死循环。
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store, max-age=0, must-revalidate")
-	fmt.Fprint(w, `<!DOCTYPE html><html><head><meta charset="utf-8">
-<meta http-equiv="refresh" content="0;url=/login">
-<title>已退出</title></head><body style="font-family:system-ui,sans-serif;padding:40px;text-align:center;color:#111">
-<p>已退出登录，正在返回…</p><p><a href="/login">若无反应请点这里</a></p>
-</body></html>`)
+	// 直接清空 URL 里的 sk 并渲染游客态首页，不展示「已退出，正在返回…」中间页。
+	r.URL.Path = "/"
+	r.URL.RawQuery = ""
+	renderDashboard(w, r, "")
 }
 
 // settingsHandler 页面内修改登录账号/密码。
@@ -2380,7 +2411,7 @@ func surgeConf() string {
 		fmt.Fprintf(&b, "%s-VLESS = vless, %s, %d, username=%s, tls=true, sni=%s, flow=%s, reality-opts=%s,%s, skip-cert-verify=false\n",
 			n.Name, n.Host, n.Port, n.UUID, n.SNI, n.Flow, n.RealityPub, n.ShortID)
 	}
-	b.WriteString("\n[Proxy Group]\n" + proxyGroup + " = select, auto, DIRECT\n")
+	b.WriteString("\n[Proxy Group]\n" + proxyGroupName() + " = select, auto, DIRECT\n")
 	b.WriteString("auto = url-test, ")
 	var ps []string
 	for _, n := range cfg.Nodes {
@@ -2388,7 +2419,7 @@ func surgeConf() string {
 	}
 	b.WriteString(strings.Join(ps, ", "))
 	b.WriteString(", url = https://www.gstatic.com/generate_204, interval=300, tolerance=50\n")
-	b.WriteString("FINAL," + proxyGroup + "\n")
+	b.WriteString("FINAL," + proxyGroupName() + "\n")
 	return b.String()
 }
 
@@ -2919,15 +2950,7 @@ func renderDashboard(w http.ResponseWriter, r *http.Request, errMsg string) {
 	ov := collectVPSOverview()
 	ovState := overviewState(ov)
 	svcSnap := loadLiveStatus()
-	svcList := []string{svcSnap.Services.Singbox, svcSnap.Services.Nps, svcSnap.Services.Subd,
-		svcSnap.Services.Agentstats, svcSnap.Services.Monitor}
-	serviceTotal := len(svcList)
-	activeCount := 0
-	for _, v := range svcList {
-		if v == "active" {
-			activeCount++
-		}
-	}
+	serviceStripHTML, activeCount, serviceTotal := renderPluginServiceStrip(svcSnap)
 	// 月度流量的详细区块已并入顶部卡片：这里只需要 barCls 与 expire，
 	// 其余返回值保留（trafficFacts 同时用于 /api/info），用 _ 丢弃。
 	_, _, _, expire, barCls := trafficFacts()
@@ -2946,8 +2969,10 @@ func renderDashboard(w http.ResponseWriter, r *http.Request, errMsg string) {
 		}
 	}
 	spDown, spUp, spTotal := speedTotals(spRecs)
-	speedToggle := speedToggleHTML()
-	latency := loadLatencyMonitor()
+	speedToggle := ""
+	speedHistoryLink := ""
+	speedObsLink := ""
+	latency := latencySnapshot{}
 	cgCls, _ := codePill(st.OpenAI.ChatGPT)
 	apiCls, _ := codePill(st.OpenAI.API)
 	clCls, _ := codePill(st.OpenAI.Claude)
@@ -3014,8 +3039,26 @@ func renderDashboard(w http.ResponseWriter, r *http.Request, errMsg string) {
 	if signed {
 		wdClash = webdavDirect("clash.yaml")
 		wdSingbox = webdavDirect("singbox.json")
-		manualSub = manualSubscriptionHTML()
-		proxyAccess = proxyAccessHTML()
+	}
+	viewCtx := &dashViewCtx{
+		Signed:     signed,
+		Request:    r,
+		Status:     st,
+		SpeedRecs:  spRecs,
+		LastSpeed:  sp,
+		SubDomain:  subDomain,
+		SubHost:    subHost,
+		SubV4:      subV4,
+		SubDirect:  subDirect,
+		SubClash:   subClash,
+		SubSingbox: subSingbox,
+		WDClash:    wdClash,
+		WDSingbox:  wdSingbox,
+		QRCodeURL:  qrcodeURL,
+	}
+	dashboardSlotsHTML, extraScriptsHTML := renderDashboardPluginSlots(viewCtx)
+	if signed {
+		subSection = renderSidebarPluginSlots(viewCtx)
 	}
 	rep := strings.NewReplacer(
 		"{{CSS}}", swissCSS,
@@ -3052,7 +3095,11 @@ func renderDashboard(w http.ResponseWriter, r *http.Request, errMsg string) {
 		"{{U_COLO}}", uColo,
 		"{{REACH_UNKNOWN}}", "—",
 		"{{AI_SERVICES}}", aiServicesHTML(),
+		"{{DASHBOARD_SLOTS}}", dashboardSlotsHTML,
+		"{{EXTRA_SCRIPTS}}", extraScriptsHTML,
 		"{{LAST_SPEED_SUMMARY}}", lastSpeedSummaryHTML(sp),
+		"{{SPEED_HISTORY_LINK}}", speedHistoryLink,
+		"{{SPEED_OBS_LINK}}", speedObsLink,
 		"{{SPEED_TOGGLE}}", speedToggle,
 		"{{LATENCY_STATUS}}", latencyStatusHTML(latency),
 		"{{LATENCY_DATA}}", latencyJSON(latency),
@@ -3126,6 +3173,7 @@ func renderDashboard(w http.ResponseWriter, r *http.Request, errMsg string) {
 		"{{OV_MONTH_DOWN}}", humanGB(ov.MonthDown),
 		"{{N_ACTIVE}}", strconv.Itoa(activeCount),
 		"{{S_STATS}}", svcPill(svcSnap.Services.Agentstats),
+		"{{SERVICE_STRIP}}", serviceStripHTML,
 		"{{N_TOTAL}}", strconv.Itoa(serviceTotal),
 		"{{NAV}}", renderSidenav(r.URL.Path, navSigned(r)),
 		"{{FOOT}}", footHTML,
@@ -3282,58 +3330,36 @@ func speedToggleHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/speed?speed="+target, http.StatusSeeOther)
 }
 
-// speedPageHandler 带宽测速二级页：把原首页的测速区块整体挪过来。
+// speedPageHandler 网络测速二级页：由已启用的测速类 PanelPlugin 动态装配插槽。
 func speedPageHandler(w http.ResponseWriter, r *http.Request) {
-	recs := loadSpeed()
-	sp := speedRec{}
-	if len(recs) > 0 {
-		sp = recs[len(recs)-1]
+	bwOn := pluginEnabled("bandwidth-test", "speed-latency", "speed-latency-web")
+	latOn := pluginEnabled("latency-probe", "speed-latency", "speed-latency-web")
+	pageTitle := "网络测速"
+	pageSub := "带宽与各地延迟观测 · 时间为北京时间"
+	if bwOn && !latOn {
+		pageTitle = "带宽测速"
+		pageSub = "每小时自动采集 · 时间为北京时间"
+	} else if !bwOn && latOn {
+		pageTitle = "延迟测速"
+		pageSub = "KKCE 每 30 分钟自动观测 · 时间为北京时间"
 	}
-	latency := loadLatencyMonitor()
-	down, up, total := speedTotals(recs)
-	speedToggle := speedToggleHTML()
-	speedMessage := ""
-	switch r.URL.Query().Get("speed") {
-	case "on":
-		speedMessage = "已开启自动测速"
-	case "off":
-		speedMessage = "已关闭自动测速"
-	}
-	speedMessageBlock := ""
-	if speedMessage != "" {
-		speedMessageBlock = `<p class="note speed-toggle-message" aria-live="polite">` + speedMessage + `</p>`
+	sctx := &speedViewCtx{Request: r, BWOn: bwOn, LatOn: latOn}
+	var slots []uiSlot
+	var scripts strings.Builder
+	for _, p := range activePanelPlugins() {
+		slots = append(slots, p.SpeedPageSlots(sctx)...)
+		if s := p.SpeedPageScripts(sctx); s != "" {
+			scripts.WriteString(s)
+		}
 	}
 	rep := strings.NewReplacer(
 		"{{CSS}}", swissCSS,
 		"{{NAV}}", renderSidenav(r.URL.Path, navSigned(r)),
-		"{{SP_CN}}", factVal(sp.CNMbps, sp.CNCode, "Mbps"),
-		"{{SP_CNUP}}", factVal(sp.CNUpMbps, sp.CNUpCode, "Mbps"),
-		"{{SP_CNMS}}", factVal(sp.CNMs, sp.CNCode, "ms"),
-		"{{SP_HK}}", factVal(sp.HKMbps, sp.HKCode, "Mbps"),
-		"{{SP_HKUP}}", factVal(sp.UpMbps, sp.UpCode, "Mbps"),
-		"{{SP_HKMS}}", factVal(sp.HKMs, sp.HKCode, "ms"),
-		"{{SP_SRC}}", func() string {
-			if sp.CNSrc == "" {
-				return "—"
-			}
-			return sp.CNSrc
-		}(),
-		"{{SP_WHEN}}", humanTS(sp.TS),
-		"{{SP_CHART_JSON}}", chartJSON(recs, 48),
-		"{{SP_ROWS}}", speedRows(recs, 48),
-		"{{SP_DOWN_TOTAL}}", humanSize(down),
-		"{{SP_UP_TOTAL}}", humanSize(up),
-		"{{SP_ALL_TOTAL}}", humanSize(total),
-		"{{SP_RUNS}}", strconv.Itoa(len(recs)),
-		"{{SPEED_TOGGLE}}", speedToggle,
-		"{{SP_SPEED_MESSAGE_BLOCK}}", speedMessageBlock,
-		"{{LATENCY_STATUS}}", latencyStatusHTML(latency),
-		"{{LATENCY_DATA}}", latencyJSON(latency),
-		"{{LATENCY_RESULTS}}", latencyResultRowsHTML(latency),
-		"{{LATENCY_SUMMARY}}", latencySummaryHTML(latency),
-		"{{LATENCY_ECHARTS}}", latencyEchartsJS,
-		"{{LATENCY_CHINA}}", latencyChinaJS,
-		"{{LATENCY_WORLD}}", latencyWorldJS,
+		"{{SPEED_PAGE_TITLE}}", pageTitle,
+		"{{SPEED_PAGE_SUB}}", pageSub,
+		"{{SPEED_BW_SECTIONS}}", renderOrderedSlots(slots),
+		"{{SPEED_LAT_SECTIONS}}", "",
+		"{{SPEED_LAT_SCRIPTS}}", scripts.String(),
 		"{{CHART_JS}}", chartJS,
 	)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -3364,25 +3390,16 @@ func main() {
 	mux.HandleFunc("/login", loginHandler)
 	mux.HandleFunc("/logout", logoutHandler)
 
-	// ---- 页面 ----
-	// 首页就是链路看板：带 token 当订阅用，否则按会话决定「看板 / 登录卡」。
+	// ---- 核心页面 & 插件路由 ----
+	mux.HandleFunc("/favicon.svg", faviconHandler)
+	mux.HandleFunc("/favicon.ico", faviconHandler)
 	mux.HandleFunc("/", vpnPageHandler)
 	mux.HandleFunc("/settings", requireAuth(settingsHandler))
-	mux.HandleFunc("/nps", requireAuth(npsPageHandler))
-	mux.HandleFunc("/nas", requireAuth(nasPageHandler))
-	mux.HandleFunc("/speed", requireAuth(speedPageHandler))
-	mux.HandleFunc("/api/speed/toggle", requireAuth(speedToggleHandler))
-	mux.HandleFunc("/agent", requireAuth(agentPageHandler))
-	// 旧「入口列表」页留个位置备查，不占根路径。
+	mux.HandleFunc("/speed", requirePlugin([]string{"bandwidth-test", "latency-probe", "speed-latency", "speed-latency-web"}, requireAuth(speedPageHandler)))
 	mux.HandleFunc("/entry", requireAuth(indexHandler))
-
-	// ---- API ----
-	mux.HandleFunc("/api/services", nasAPIHandler)
-	mux.HandleFunc("/api/nps/tunnels", requireAuth(npsTunnelsAPIHandler))
-	mux.HandleFunc("/api/nps/restart", requireAuth(npsRestartAPIHandler))
 	mux.HandleFunc("/api/info", requireAuth(infoHandler))
 	mux.HandleFunc("/api/ports", requireAuth(portsHandler))
-	mux.HandleFunc("/api/latency/run", requireAuth(latencyRunHandler))
+	registerAllPluginRoutes(mux)
 
 	// ---- 订阅 ----
 	// 客户端只认 token；带有效会话也放行，方便浏览器里直接看。
@@ -3448,12 +3465,11 @@ func main() {
 	// /vpn 与 /vpn/* 都交给同一个函数，保证 /vpn?token=… 不会丢 query。
 	mux.HandleFunc("/vpn", legacyVPNRedirect)
 	mux.HandleFunc("/vpn/", legacyVPNRedirect)
-	mux.HandleFunc("/frp", legacyRedirect("/nps"))
 
 	// 单一监听：0.0.0.0:9506。
 	// 同一个 handler 同时服务两条入口：
-	//   1) 客户端直连 http://103.73.67.112:9506/vpn  （不经 CDN）
-	//   2) Cloudflare Tunnel 回源 http://127.0.0.1:9506/vpn
+	//   1) 客户端直连 http://<your-vps-ip>:9506/vpn  （不经 CDN）
+	//   2) 反代或隧道回源 http://127.0.0.1:9506/vpn
 	addr := cfg.PublicListen
 	if addr == "" {
 		addr = "0.0.0.0:9506"

@@ -3,8 +3,8 @@
   "name": "sing-box 多协议代理",
   "category": "proxy",
   "type": "service",
-  "version": "1.0.0",
-  "description": "VLESS Reality + Hysteria2 多协议代理服务端（支持小内存限额）",
+  "version": "1.1.0",
+  "description": "VLESS Reality + Hysteria2 多协议代理服务端（支持小内存限额、本机面板域名回环直达与服务端 auth_user 真链式落地）",
   "web_plugin": "sing-box-web",
   "systemd_service": "sing-box",
   "backup_paths": ["/etc/sing-box"],
@@ -19,6 +19,8 @@
     { "key": "reality_public_key", "label": "Reality 公钥（自动生成）", "type": "string", "default": "" },
     { "key": "reality_short_id", "label": "Reality ShortID（自动生成）", "type": "string", "default": "" },
     { "key": "hy2_password", "label": "Hysteria2 密码（自动生成）", "type": "password", "default": "" },
-    { "key": "hy2_obfs", "label": "Hysteria2 Salamander 混淆密钥", "type": "password", "default": "" }
+    { "key": "hy2_obfs", "label": "Hysteria2 Salamander 混淆密钥", "type": "password", "default": "" },
+    { "key": "loopback_domains", "label": "本机回环面板/订阅域名（逗号分隔，留空自动继承 host.domain 与 subd 域名）", "type": "string", "default": "" },
+    { "key": "dns_server", "label": "自定义 DNS 服务器（可选，如 GCP 内网 169.254.169.254）", "type": "string", "default": "" }
   ]
 }

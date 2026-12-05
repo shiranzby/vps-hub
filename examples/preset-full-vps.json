@@ -1,0 +1,21 @@
+{
+  "preset": "full-vps",
+  "description": "全功能主力节点预设（如 HK / SG / HZ）：启用全部代理、穿透、NAS、带宽/延迟双测速与统计插件",
+  "brand_name": "SG-VPS",
+  "profile_title": "🇸🇬 | 新加坡",
+  "proxy_group": "SG-VPS",
+  "SubscribeHost": "sg.example.com",
+  "direct_sub_base": "https://sg-direct.example.com",
+  "direct_only": false,
+  "https_proxy_port": 9507,
+  "enabled_plugins": [
+    "sing-box",
+    "nps",
+    "nas-index",
+    "bandwidth-test",
+    "latency-probe",
+    "ai-reach",
+    "agent-stats",
+    "shypanel-agent"
+  ]
+}

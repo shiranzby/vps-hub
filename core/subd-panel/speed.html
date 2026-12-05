@@ -1,116 +1,22 @@
 <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>带宽测速 · {{BRAND}}</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><title>{{SPEED_PAGE_TITLE}} · {{BRAND}}</title>
 <style>{{CSS}}</style></head><body>
 <div class="app">{{NAV}}<main class="content">
 
   <header class="masthead">
     <div class="row">
       <div>
-        <h1>带宽测速</h1>
-        <p class="meta">每小时自动采集 · 最近一轮 {{SP_WHEN}} · 时间为北京时间</p>
+        <h1>{{SPEED_PAGE_TITLE}}</h1>
+        <p class="meta">{{SPEED_PAGE_SUB}}</p>
       </div>
     </div>
   </header>
 
-  <section class="section first">
-    <div class="section-head">
-      <h2>最新一轮</h2>
-      <span class="h-sub">国内=镜像站 {{SP_SRC}} · 国际=Cloudflare 就近 PoP</span>
-    </div>
-    <div class="facts tight">
-      <div class="fact"><div class="k">国内下行</div><div class="v">{{SP_CN}}</div></div>
-      <div class="fact"><div class="k">国内上行</div><div class="v">{{SP_CNUP}}</div></div>
-      <div class="fact"><div class="k">国内延迟</div><div class="v">{{SP_CNMS}}</div></div>
-      <div class="fact"><div class="k">国际下行</div><div class="v">{{SP_HK}}</div></div>
-      <div class="fact"><div class="k">国际上行</div><div class="v">{{SP_HKUP}}</div></div>
-      <div class="fact"><div class="k">国际延迟</div><div class="v">{{SP_HKMS}}</div></div>
-    </div>
-  </section>
-
-  <section class="section speed-usage-section">
-    <div class="section-head speed-usage-head">
-      <h2>测速自身消耗</h2>
-      {{SPEED_TOGGLE}}
-    </div>
-    {{SP_SPEED_MESSAGE_BLOCK}}
-    <div class="facts tight">
-      <div class="fact"><div class="k">累计下载</div><div class="v">{{SP_DOWN_TOTAL}}</div></div>
-      <div class="fact"><div class="k">累计上传</div><div class="v">{{SP_UP_TOTAL}}</div></div>
-      <div class="fact"><div class="k">合计</div><div class="v">{{SP_ALL_TOTAL}}</div></div>
-      <div class="fact"><div class="k">轮次</div><div class="v">{{SP_RUNS}} 次</div></div>
-    </div>
-    <p class="h-sub speed-usage-note">
-      口径：<span class="mono">speedtest.jsonl</span> 记录实际收发字节；国内下行最多 32 MiB、国际下行 50 MiB，国内上传 24 MiB、国际上传 30 MiB。国内上行取镜像站返回 413 前的实际发送速率；国际测试点为 Cloudflare 就近 PoP，不固定在香港。
-    </p>
-  </section>
-
-  <section class="section">
-    <div class="section-head">
-      <h2>趋势对比</h2>
-      <span class="h-sub">近 48 轮 · 上=带宽 Mbps / 下=延迟 ms · 点图例可单独开关</span>
-    </div>
-    <script type="application/json" id="sp-chart">{{SP_CHART_JSON}}</script>
-    <div class="chart" data-chart data-h="320"></div>
-  </section>
-
-  <section class="section">
-    <div class="section-head">
-      <h2>历史明细</h2>
-      <span class="h-sub">最近 48 轮 · 带宽 Mbps / 延迟 ms · 保留 30 天</span>
-    </div>
-    <div class="tbl-wrap">
-      <table class="tbl">
-        <thead>
-          <tr>
-            <th>时间（北京）</th>
-            <th class="num">国内下行</th>
-            <th class="num">国内上行</th>
-            <th class="num">国内延迟</th>
-            <th class="num">国际下行</th>
-            <th class="num">国际上行</th>
-            <th class="num">国际延迟</th>
-          </tr>
-        </thead>
-        <tbody>{{SP_ROWS}}</tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="section latency-section" id="latency" aria-labelledby="latency-title">
-    <div class="section-head"><h2 id="latency-title">各地延迟观测结果</h2><div class="section-head-actions"><span class="h-sub" id="latency-stamp">{{LATENCY_STATUS}}</span><button type="button" class="plain latency-run-button" data-latency-run>立即测试</button><a class="quiet-link" href="/">返回链路看板</a></div></div>
-    <div class="filter-bar latency-filterbar">
-      <div class="carrier-filter latency-filters" role="group" aria-label="延迟观测运营商筛选">
-        <button type="button" class="filter latency-filter active" data-carrier="all" aria-pressed="true">全部</button>
-        <button type="button" class="filter latency-filter" data-carrier="电信" aria-pressed="false">电信</button>
-        <button type="button" class="filter latency-filter" data-carrier="联通" aria-pressed="false">联通</button>
-        <button type="button" class="filter latency-filter" data-carrier="移动" aria-pressed="false">移动</button>
-        <button type="button" class="filter latency-filter" data-carrier="其他" aria-pressed="false">其他</button>
-      </div>
-      <div class="summary-tabs latency-scope-tabs" role="tablist" aria-label="观测范围">
-        <button class="filter active" role="tab" id="latency-china-tab" aria-controls="latency-summary-results" aria-selected="true" data-scope="china">中国地区</button>
-        <button class="filter" role="tab" id="latency-overseas-tab" aria-controls="latency-summary-results" aria-selected="false" tabindex="-1" data-scope="overseas">海外地区</button>
-      </div>
-    </div>
-    <script type="application/json" id="latency-data">{{LATENCY_DATA}}</script>
-    <div class="latency-layout">
-      <div class="map-panel">
-        <div class="map-stage" id="latency-map" aria-label="各地区延迟地图"><div id="myEchart" role="img" aria-label="各地区延迟地图"></div></div>
-        <p class="module-note">地图按当前线路的地区平均延迟着色；灰色表示没有观测结果。鼠标悬浮显示 KKCE 风格明细，切换中国/海外时地图同步切换。</p>
-      </div>
-      <div class="summary-panel">
-        <div class="probe-progress latency-progress" id="latency-progress" hidden><span id="latency-progress-label"></span><div class="progress-meter"><progress id="latency-progress-bar" max="100" value="0" aria-label="监测点结果返回进度"></progress><span id="latency-progress-value">0%</span></div><span class="progress-detail" id="latency-progress-detail"></span></div>
-        <div class="table-scroll" id="latency-summary-results" role="tabpanel" tabindex="0" aria-labelledby="latency-china-tab">
-          <table class="summary-table latency-summary-table"><thead><tr><th id="latency-summary-label">地区 / 运营商</th><th>最快</th><th>最慢</th><th>平均</th></tr></thead><tbody id="latency-summary-body">{{LATENCY_SUMMARY}}</tbody></table>
-        </div>
-        <div class="probe-count" id="latency-summary-count">—</div>
-        <p class="module-note" id="latency-note">只显示 Worker 最近一次已返回的真实结果；未返回、超时和无观测区域单独保留，不会伪装成 0ms。</p>
-      </div>
-    </div>
-  </section>
+  {{SPEED_BW_SECTIONS}}
+  {{SPEED_LAT_SECTIONS}}
 
 </main></div>
 
-<div class="map-tooltip" id="latency-tooltip" role="dialog" aria-label="地区观测明细" hidden><div id="latency-tooltip-content"></div><button class="plain" id="latency-close-tooltip" type="button" hidden>关闭明细</button></div>
-<script>{{LATENCY_ECHARTS}}</script><script>{{LATENCY_CHINA}}</script><script>{{LATENCY_WORLD}}</script><script>{{CHART_JS}}</script>
+{{SPEED_LAT_SCRIPTS}}<script>{{CHART_JS}}</script>
 </body></html>

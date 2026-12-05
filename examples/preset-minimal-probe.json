@@ -1,0 +1,14 @@
+{
+  "preset": "minimal-probe",
+  "description": "极简中转/探针节点预设：仅开启延迟观测与探针监控，零多余菜单与脚本负载",
+  "brand_name": "Edge-VPS",
+  "profile_title": "🌐 | 边缘节点",
+  "SubscribeHost": "edge.example.com",
+  "direct_only": true,
+  "enabled_plugins": [
+    "-sing-box",
+    "-ai-reach",
+    "latency-probe",
+    "shypanel-agent"
+  ]
+}

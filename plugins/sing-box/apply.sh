@@ -6,8 +6,40 @@ python3 - "$STATE_FILE" <<'PYEOF'
 import json, os, sys
 with open(sys.argv[1], "r", encoding="utf-8") as f:
     st = json.load(f)
-c = st.get("installed", {}).get("sing-box", {}).get("config", {})
+h = st.get("host", {})
+installed = st.get("installed", {})
+c = installed.get("sing-box", {}).get("config", {})
+subd_cfg = installed.get("subd-panel", {}).get("config", {})
 sni = c.get("sni") or "www.apple.com"
+
+# 收集需要走本机 127.0.0.1 回环的面板/订阅域名：
+# 避免客户端连着本机代理时更新自身订阅或打开面板出现回环超时 / 运营商重置。
+loopback_set = []
+for raw in [
+    c.get("loopback_domains", ""),
+    h.get("domain", ""),
+    subd_cfg.get("subscribe_host", ""),
+]:
+    for item in str(raw or "").replace(";", ",").split(","):
+        dom = item.strip().lower().rstrip(".")
+        if dom and dom != "example.com" and dom not in loopback_set:
+            loopback_set.append(dom)
+
+rules = [{"action": "sniff"}]
+if loopback_set:
+    rules.append({
+        "domain": loopback_set,
+        "port": [80, 443],
+        "action": "route-options",
+        "override_address": "127.0.0.1",
+    })
+    rules.append({
+        "domain": loopback_set,
+        "port": [80, 443],
+        "outbound": "direct",
+    })
+rules.append({"ip_is_private": True, "outbound": "direct"})
+
 sb = {
     "log": {"level": "warn", "timestamp": True},
     "inbounds": [
@@ -33,7 +65,7 @@ sb = {
             "tag": "hy2-in",
             "listen": "::",
             "listen_port": int(c.get("hy2_port", 9501)),
-            "users": [{"password": c.get("hy2_password", "")}],
+            "users": [{"name": "default", "password": c.get("hy2_password", "")}],
             "obfs": {"type": "salamander", "password": c.get("hy2_obfs", "")},
             "tls": {
                 "enabled": True,
@@ -41,9 +73,55 @@ sb = {
                 "key_path": "/etc/sing-box/hy2.key",
             },
         },
+        {
+            "type": "mixed",
+            "tag": "mixed-in",
+            "listen": "::",
+            "listen_port": int(c.get("mixed_port", 9504)),
+            "users": [
+                {
+                    "username": str(c.get("mixed_user") or "subd"),
+                    "password": str(c.get("mixed_password") or subd_cfg.get("subscribe_token") or c.get("hy2_password", "")[:24]),
+                }
+            ],
+        },
     ],
     "outbounds": [{"type": "direct", "tag": "direct"}],
+    "route": {
+        "rules": rules,
+        "final": "direct",
+    },
 }
+
+https_port = int(c.get("https_proxy_port", 9507) or 0)
+if https_port > 0 and os.path.exists("/etc/sing-box/hy2.crt") and os.path.exists("/etc/sing-box/hy2.key"):
+    sb["inbounds"].append({
+        "type": "http",
+        "tag": "https-in",
+        "listen": "::",
+        "listen_port": https_port,
+        "users": [
+            {
+                "username": str(c.get("mixed_user") or "subd"),
+                "password": str(c.get("mixed_password") or subd_cfg.get("subscribe_token") or c.get("hy2_password", "")[:24]),
+            }
+        ],
+        "tls": {
+            "enabled": True,
+            "certificate_path": "/etc/sing-box/hy2.crt",
+            "key_path": "/etc/sing-box/hy2.key",
+        },
+    })
+
+dns_server = str(c.get("dns_server") or "").strip()
+if dns_server:
+    sb["dns"] = {
+        "servers": [{"type": "udp", "tag": "local-dns", "server": dns_server}],
+        "final": "local-dns",
+        "strategy": "ipv4_only",
+    }
+    sb["route"]["default_domain_resolver"] = "local-dns"
+
 os.makedirs("/etc/sing-box", exist_ok=True)
 tmp = "/etc/sing-box/config.json.tmp"
 with open(tmp, "w", encoding="utf-8") as f:

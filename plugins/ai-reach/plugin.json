@@ -1,0 +1,10 @@
+{
+  "id": "ai-reach",
+  "name": "AI 服务可达性插件",
+  "version": "1.0.0",
+  "category": "probe",
+  "type": "panel",
+  "requires": ["subd-panel"],
+  "slots": ["dashboard:40"],
+  "description": "每 5 分钟探测 ChatGPT / OpenAI API / Claude 等 AI 端点可达性并在首页渲染状态卡片。"
+}

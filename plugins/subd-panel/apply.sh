@@ -2,17 +2,26 @@
 set -euo pipefail
 source "${VPS_HUB_DIR:-/opt/vps-hub}/lib/common.sh"
 
-mkdir -p /etc/subd /var/lib/nasidx /var/lib/shyvps
+mkdir -p /etc/subd /var/lib/shyvps
 
 python3 - "$STATE_FILE" <<'PYEOF'
 import json, os, secrets, sys
 
-with open(sys.argv[1], "r", encoding="utf-8") as f:
+state_path = sys.argv[1]
+with open(state_path, "r", encoding="utf-8") as f:
     st = json.load(f)
 
 h = st.get("host", {})
-c = st.get("installed", {}).get("subd-panel", {}).get("config", {})
-sb = st.get("installed", {}).get("sing-box", {}).get("config", {})
+installed = st.get("installed", {})
+c = installed.get("subd-panel", {}).get("config", {})
+sb = installed.get("sing-box", {}).get("config", {})
+nps_cfg = installed.get("nps", {}).get("config", {})
+nas_cfg = installed.get("nas-index", {}).get("config", {})
+
+enabled_plugins = sorted(
+    pid for pid, meta in installed.items()
+    if isinstance(meta, dict) and meta.get("enabled", True) is not False
+)
 
 dst = "/etc/subd/config.json"
 existing = {}
@@ -27,6 +36,7 @@ ipv4 = str(h.get("ipv4") or existing.get("public_ipv4") or "").strip()
 ipv6 = str(h.get("ipv6") or existing.get("public_ipv6") or "").strip()
 dom = str(c.get("subscribe_host") or h.get("domain") or existing.get("SubscribeHost") or "").strip()
 brand = str(c.get("brand_name") or h.get("name") or existing.get("brand_name") or "VPS-Panel").strip()
+profile_title = str(c.get("profile_title") if "profile_title" in c else existing.get("profile_title", "")).strip()
 
 # 若已有 Nodes 则保留；否则若同机装了 sing-box 则自动生成标准 HY2 + VLESS 节点
 nodes = existing.get("Nodes") or []
@@ -41,15 +51,16 @@ if not nodes and sb and ipv4:
             "SNI": dom or ipv4,
             "Insecure": not bool(dom),
         })
-    if sb.get("vless_uuid") and sb.get("reality_public_key"):
+    vless_uuid = sb.get("uuid") or sb.get("vless_uuid")
+    if vless_uuid and sb.get("reality_public_key"):
         nodes.append({
             "Name": "",
             "Type": "vless",
             "Host": ipv4,
             "Port": int(sb.get("vless_port", 9501)),
-            "UUID": sb.get("vless_uuid", ""),
+            "UUID": vless_uuid,
             "Flow": "xtls-rprx-vision",
-            "SNI": sb.get("reality_sni", "www.apple.com"),
+            "SNI": sb.get("sni") or sb.get("reality_sni") or "www.apple.com",
             "PublicKey": sb.get("reality_public_key", ""),
             "ShortID": sb.get("reality_short_id", ""),
         })
@@ -61,20 +72,30 @@ out.update({
     "ExpireDate": str(c.get("expire_date") or existing.get("ExpireDate") or ""),
     "Tokens": tokens,
     "Nodes": nodes,
-    "PublicListen": str(c.get("listen") or existing.get("PublicListen") or "0.0.0.0:9506"),
+    "PublicListen": str(c.get("listen") or existing.get("PublicListen") or "127.0.0.1:9506"),
     "public_ipv4": ipv4,
     "public_ipv6": ipv6,
     "node_domain": str(c.get("node_domain") if "node_domain" in c else existing.get("node_domain", "")),
     "brand_name": brand,
+    "profile_title": profile_title,
     "AdminUser": str(c.get("admin_user") or existing.get("AdminUser") or "admin"),
     "AdminPassword": str(c.get("admin_password") or existing.get("AdminPassword") or ""),
     "latency_worker_url": str(c.get("latency_worker_url") or existing.get("latency_worker_url") or ""),
     "latency_monitor_id": str(c.get("latency_monitor_id") or existing.get("latency_monitor_id") or ""),
     "latency_worker_admin_token": str(c.get("latency_worker_admin_token") or existing.get("latency_worker_admin_token") or ""),
-    "nps_domain": str(c.get("nps_domain") or existing.get("nps_domain") or ""),
-    "nps_bridge_port": int(c.get("nps_bridge_port", existing.get("nps_bridge_port", 9502)) or 9502),
-    "nas_local_ip": str(c.get("nas_local_ip") or existing.get("nas_local_ip") or "192.168.1.100"),
+    "enabled_plugins": enabled_plugins,
+    "vps_state_file": state_path,
 })
+
+# 仅在安装了对应可选插件时同步其联动参数，实现真正插件化脱钩
+if "nps" in enabled_plugins:
+    out["nps_domain"] = str(nps_cfg.get("nps_domain") or c.get("nps_domain") or existing.get("nps_domain") or "")
+    out["nps_bridge_port"] = int(nps_cfg.get("bridge_port") or c.get("nps_bridge_port") or existing.get("nps_bridge_port", 9502) or 9502)
+
+if "nas-index" in enabled_plugins:
+    out["nas_local_ip"] = str(nas_cfg.get("nas_local_ip") or c.get("nas_local_ip") or existing.get("nas_local_ip") or "192.168.1.100")
+    if nas_cfg.get("edit_token"):
+        out["EditToken"] = str(nas_cfg.get("edit_token"))
 
 tmp = dst + ".tmp"
 with open(tmp, "w", encoding="utf-8") as f:
@@ -87,4 +108,4 @@ PYEOF
 hub_apply_systemd_limits "subd" "96M" "256M" "64MiB" "180MiB"
 systemctl daemon-reload
 systemctl restart subd
-hub_log "subd-panel 配置已同步并重启 ($(hub_cfg subd-panel listen 0.0.0.0:9506))"
+hub_log "subd-panel 配置已同步并重启 ($(hub_cfg subd-panel listen 127.0.0.1:9506))"

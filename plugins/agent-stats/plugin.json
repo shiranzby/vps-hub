@@ -1,0 +1,11 @@
+{
+  "id": "agent-stats",
+  "name": "代理访问统计模块",
+  "category": "proxy",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "为 subd-panel 链路看板按需挂载「代理访问统计 (/agent)」侧边栏页面与来源/站点流量统计数据目录",
+  "requires": ["subd-panel", "sing-box"],
+  "backup_paths": ["/var/lib/agentstats"],
+  "config_schema": []
+}

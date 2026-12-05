@@ -1,0 +1,18 @@
+{
+  "preset": "gcp-free",
+  "description": "GCP 永久免费节点预设（如 Oregon / Iowa）：纯直连不走 CF、关闭带宽测速省流量、开启延迟观测与 190 GiB 出站保护",
+  "brand_name": "Oregon-VPS",
+  "profile_title": "🇺🇸 | 俄勒冈",
+  "proxy_group": "Oregon-VPS",
+  "SubscribeHost": "oregon.example.com",
+  "direct_sub_base": "https://oregon.example.com",
+  "direct_only": true,
+  "TrafficGB": 190,
+  "outbound_guard_state_file": "/var/lib/oregon-monitor/traffic.json",
+  "enabled_plugins": [
+    "sing-box",
+    "latency-probe",
+    "ai-reach",
+    "outbound-guard"
+  ]
+}

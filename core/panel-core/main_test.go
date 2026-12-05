@@ -51,8 +51,13 @@ func TestRegistryLoadsAllPluginsAndWebUI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadRegistryManifests failed: %v", err)
 	}
-	if len(list) != 15 {
-		t.Fatalf("expected 15 plugins in registry, got %d", len(list))
+	if len(list) != 18 {
+		t.Fatalf("expected 18 plugins in registry, got %d", len(list))
+	}
+	for _, reqID := range []string{"subd-panel", "nas-index", "agent-stats"} {
+		if _, ok := byID[reqID]; !ok {
+			t.Fatalf("missing expected plugin %q in registry", reqID)
+		}
 	}
 	etWeb, ok := byID["easytier-web"]
 	if !ok || etWeb.TargetService != "easytier" || etWeb.Menu == nil {

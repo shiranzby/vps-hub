@@ -258,6 +258,24 @@ def render_nginx_conf(state):
         "",
     ]
 
+    if infra.get("nginx_reject_unknown_host", True):
+        lines += [
+            "# Anti-scan default drop (zero-byte response for direct-IP or unknown Host probes)",
+            "server {",
+            "    listen 80 default_server;",
+            "    listen [::]:80 default_server;",
+            "    server_name _;",
+            "    return 444;",
+            "}",
+            "server {",
+            "    listen 443 ssl default_server;",
+            "    listen [::]:443 ssl default_server;",
+            "    server_name _;",
+            "    ssl_reject_handshake on;",
+            "}",
+            "",
+        ]
+
     for d in domains:
         dom = (d.get("domain") or "").strip().lower().rstrip(".")
         if not dom:

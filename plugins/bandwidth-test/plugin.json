@@ -1,0 +1,11 @@
+{
+  "id": "bandwidth-test",
+  "name": "带宽测速插件",
+  "version": "1.0.0",
+  "category": "probe",
+  "type": "panel",
+  "requires": ["subd-panel"],
+  "slots": ["dashboard:20", "nav:/speed", "speed:10"],
+  "routes": ["/speed", "/api/speed/toggle"],
+  "description": "独立挂载带宽趋势卡片、测速历史与自动测速开关，支持按节点流量配额独立启停。"
+}

@@ -13,11 +13,11 @@
     },
     {
       "id": "subd-panel",
-      "name": "链路看板完整面板 (subd)",
+      "name": "链路看板核心面板 (subd)",
       "category": "core",
       "type": "service",
-      "version": "1.0.0",
-      "description": "原 JP-VPS / SG-VPS 同款瑞士极简双列链路看板（CPU/内存/磁盘/月流量、带宽趋势图、ECharts 各地延迟地图、右侧六入口订阅栏、内网穿透、NAS 索引、代理统计）"
+      "version": "1.1.0",
+      "description": "瑞士极简双列链路看板底座（CPU/内存/磁盘/月流量、各地延迟地图、多格式订阅与账号设置）；内网穿透/NAS 索引/带宽测速/代理统计二级导航均按已装插件动态挂载"
     },
     {
       "id": "sing-box",
@@ -144,6 +144,60 @@
       "version": "1.0.0",
       "requires": ["panel-core", "speed-latency"],
       "description": "在线触发测速与延迟采集，查看历史延迟趋势与丢包率"
+    },
+    {
+      "id": "nas-index",
+      "name": "NAS 服务索引模块",
+      "category": "nas",
+      "type": "service",
+      "version": "1.0.0",
+      "requires": ["subd-panel"],
+      "description": "为 subd-panel 链路看板按需挂载「NAS 服务索引 (/nas)」侧边栏页面、连通性探测接口与订阅回源域名规则"
+    },
+    {
+      "id": "agent-stats",
+      "name": "代理访问统计模块",
+      "category": "proxy",
+      "type": "service",
+      "version": "1.0.0",
+      "requires": ["subd-panel", "sing-box"],
+      "description": "为 subd-panel 链路看板按需挂载「代理访问统计 (/agent)」侧边栏页面与来源/站点流量统计数据目录"
+    },
+    {
+      "id": "bandwidth-test",
+      "name": "带宽测速插件",
+      "category": "probe",
+      "type": "panel",
+      "version": "1.0.0",
+      "requires": ["subd-panel"],
+      "description": "按需挂载首页「带宽趋势」卡片、/speed 带宽历史与自动测速开关（省流量小鸡可单独关闭）"
+    },
+    {
+      "id": "latency-probe",
+      "name": "各地延迟观测插件",
+      "category": "probe",
+      "type": "panel",
+      "version": "1.0.0",
+      "requires": ["subd-panel"],
+      "description": "按需挂载 KKCE 全国/海外延迟地图、三大运营商与七大区汇总、/speed 观测明细与局部无刷新即时测速"
+    },
+    {
+      "id": "ai-reach",
+      "name": "AI 服务可达性插件",
+      "category": "probe",
+      "type": "panel",
+      "version": "1.0.0",
+      "requires": ["subd-panel"],
+      "description": "定时检测 ChatGPT / Claude / Gemini 等 AI 服务连通性与 Cloudflare 风控状态，渲染首页可达性卡片"
+    },
+    {
+      "id": "outbound-guard",
+      "name": "出站流量保护插件",
+      "category": "guard",
+      "type": "panel",
+      "version": "1.0.0",
+      "requires": ["subd-panel"],
+      "description": "对接本机出站守护账本（如 GCP 190 GiB/月），在右侧栏展示出站保护进度并同步至月流量与订阅账号信息"
     }
   ]
 }

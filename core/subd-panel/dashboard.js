@@ -3,6 +3,7 @@
  const copyIcon=icon('M8 8h12v13H8zM16 8V3H3v13h5');
  const paths={'/':'M4 4h16v16H4zM4 10h16','/nps':'M3 4h7v6H3zM14 14h7v6h-7zM7 10v7h7','/nas':'M3 7h18v13H3zM3 7V4h7l3 3','/speed':'M4 19V9m5 10V5m5 14v-7m5 7V3','/agent':'M3 19h18M5 14l5-6 4 4 6-8','/api/info':'M8 5l-5 7 5 7m8-14 5 7-5 7m-3-15-2 16','/healthz':'M3 12h5l3-7 3 14 3-7h4','/settings':'M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-6 3v4'};
  document.addEventListener('DOMContentLoaded',()=>{
+  if(location.pathname==='/login'||location.pathname==='/logout'){try{history.replaceState(null,'','/')}catch{}}
   document.querySelectorAll('[data-metric-split]').forEach(el=>{const value=el.textContent.trim(),parts=value.split(/\s*\/\s*/);if(parts.length!==2)return;const leftUnit=parts[0].match(/\s+(B|KB|MB|GB|TB)$/i),rightUnit=parts[1].match(/\s+(B|KB|MB|GB|TB)$/i);if(leftUnit&&rightUnit&&leftUnit[1].toUpperCase()===rightUnit[1].toUpperCase())parts[0]=parts[0].slice(0,leftUnit.index);el.replaceChildren();const primary=document.createElement('b'),unit=document.createElement('span');primary.textContent=parts[0];unit.className='metric-unit';unit.textContent='/ '+parts[1];el.append(primary,unit)});
   document.querySelectorAll('[data-copy] .copy-hint').forEach(el=>{el.innerHTML=copyIcon;el.setAttribute('aria-label','复制地址')});
   document.querySelectorAll('.copy-field[data-copy]').forEach(el=>{const text=el.querySelector('.txt');if(text)text.textContent=el.dataset.copy;el.title='点击复制完整订阅地址'});
@@ -28,7 +29,9 @@
   initLatency();
   initLatencyResultsOnly();
   initLatencyManualRun();
-  document.querySelectorAll('.qrbox[data-url]').forEach(box=>{if(box.children.length||!box.dataset.url)return;const load=()=>{try{const q=window.qrcode(0,'M');q.addData(box.dataset.url);q.make();box.innerHTML=q.createSvgTag({cellSize:3,margin:12})}catch{box.textContent='可复制地址导入'}};if(window.qrcode)load();else{let script=document.getElementById('qr-library');if(!script){script=document.createElement('script');script.id='qr-library';script.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';document.head.append(script)}script.addEventListener('load',load);script.addEventListener('error',()=>box.textContent='请复制地址导入')}});
+  const drawQR=box=>{if(!box||!box.dataset.url)return;const load=()=>{try{const q=window.qrcode(0,'M');q.addData(box.dataset.url);q.make();box.innerHTML=q.createSvgTag({cellSize:3,margin:10,scalable:true})}catch{box.textContent='可复制地址导入'}};if(window.qrcode)load();else{let script=document.getElementById('qr-library');if(!script){script=document.createElement('script');script.id='qr-library';script.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';document.head.append(script)}script.addEventListener('load',load);script.addEventListener('error',()=>box.textContent='请复制地址导入')}};
+  document.querySelectorAll('.qrbox[data-url]').forEach(box=>{if(!box.children.length)drawQR(box)});
+  document.querySelectorAll('.qr-tab[data-qr-url]').forEach(btn=>btn.addEventListener('click',()=>{const card=btn.closest('.sb-qr-card');if(!card)return;card.querySelectorAll('.qr-tab').forEach(t=>{const on=t===btn;t.classList.toggle('active',on);t.setAttribute('aria-pressed',String(on))});const box=card.querySelector('.qrbox'),cap=card.querySelector('.sb-qr-cap');if(box){box.dataset.url=btn.dataset.qrUrl;drawQR(box)}if(cap&&btn.dataset.qrCap)cap.textContent=btn.dataset.qrCap}));
  });
  document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-copy][role=button]')){e.preventDefault();e.target.click()}});
  document.addEventListener('click',async e=>{const source=e.target.closest('[data-copy]');if(!source)return;e.preventDefault();const value=source.dataset.copy,status=source.closest('.manual-subscription')?.querySelector('.copy-status');try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(value);else{const t=document.createElement('textarea');t.value=value;t.style.cssText='position:fixed;opacity:0';document.body.append(t);try{t.select();if(!document.execCommand('copy'))throw Error()}finally{t.remove();source.focus({preventScroll:true})}}const hint=source.querySelector('.copy-hint');if(hint){hint.textContent='已复制';setTimeout(()=>hint.innerHTML=copyIcon,1300)}if(status)status.textContent=source.textContent.includes('Base64')?'Base64 已复制，请在客户端导入。':'节点链接已复制，请在客户端从剪贴板导入。'}catch{source.setAttribute('title','复制失败，请手动选择地址');if(status)status.textContent='复制失败，请选择上方文本框内容手动复制。'}});
@@ -37,7 +40,7 @@
   const dataNode=document.getElementById('latency-data'),mapHost=document.getElementById('latency-map'),summaryBody=document.getElementById('latency-summary-body'),chartDom=document.getElementById('myEchart');
   if(!dataNode||!mapHost||!summaryBody||!chartDom||!window.echarts)return;
   let data;try{data=JSON.parse(dataNode.textContent||'{}')}catch{return}
-  const allRows=Array.isArray(data.rows)?data.rows:[];
+  let allRows=Array.isArray(data.rows)?data.rows:[];
   const summaryCount=document.getElementById('latency-summary-count'),summaryLabel=document.getElementById('latency-summary-label'),note=document.getElementById('latency-note'),stamp=document.getElementById('latency-stamp');
   const progress=document.getElementById('latency-progress'),progressLabel=document.getElementById('latency-progress-label'),progressBar=document.getElementById('latency-progress-bar'),progressValue=document.getElementById('latency-progress-value'),progressDetail=document.getElementById('latency-progress-detail');
   let carrier='all',scope='china',chart=null,selectedKey='';
@@ -45,13 +48,14 @@
   const fmt=value=>Number.isFinite(Number(value))&&Number(value)>0?(Number(value)/1000).toFixed(3)+'s':'—';
   const pct=value=>Number.isFinite(Number(value))?Number(value).toFixed(1).replace(/\.0$/,'')+'%':'—';
   const date=value=>{if(!value)return'暂无记录';const d=new Date(value);return Number.isNaN(d.getTime())?'暂无记录':d.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/\//g,'-')};
-  const carrierName=value=>['电信','联通','移动'].includes(String(value||''))?String(value):'其他';
+  const carrierName=value=>{const s=String(value||'');if(s.includes('电信'))return'电信';if(s.includes('联通'))return'联通';if(s.includes('移动'))return'移动';return'其他'};
   const rowCarrier=row=>carrierName(row.carrier||row.node_isp);
   const rowProvince=row=>String(row.province||row.node_province||'').trim();
   const provinceCode=value=>{const key=String(value||'').trim().replace(/省$|市$|自治区$|特别行政区$/,'');return ({北京:'110000',天津:'120000',河北:'130000',山西:'140000',内蒙古:'150000',辽宁:'210000',吉林:'220000',黑龙江:'230000',上海:'310000',江苏:'320000',浙江:'330000',安徽:'340000',福建:'350000',江西:'360000',山东:'370000',河南:'410000',湖北:'420000',湖南:'430000',广东:'440000',广西:'450000',海南:'460000',重庆:'500000',四川:'510000',贵州:'520000',云南:'530000',西藏:'540000',陕西:'610000',甘肃:'620000',青海:'630000',宁夏:'640000',新疆:'650000',台湾:'710000',香港:'810000',澳门:'820000'})[key]||''};
+  const provinceArea=value=>{const key=String(value||'').trim().replace(/省$|市$|自治区$|特别行政区$/,'');return ({北京:'华北',天津:'华北',河北:'华北',山西:'华北',内蒙古:'华北',辽宁:'东北',吉林:'东北',黑龙江:'东北',上海:'华东',江苏:'华东',浙江:'华东',安徽:'华东',福建:'华东',江西:'华东',山东:'华东',河南:'华中',湖北:'华中',湖南:'华中',广东:'华南',广西:'华南',海南:'华南',重庆:'西南',四川:'西南',贵州:'西南',云南:'西南',西藏:'西南',陕西:'西北',甘肃:'西北',青海:'西北',宁夏:'西北',新疆:'西北',香港:'港澳台',澳门:'港澳台',台湾:'港澳台'})[key]||''};
   const rowCode=row=>String(row.code||row.node_code||'').trim()||provinceCode(rowProvince(row));
   const rowCountry=row=>String(row.country||row.node_country||'').trim();
-  const rowArea=row=>String(row.area_name||row.node_area_name||row.region||'').trim();
+  const rowArea=row=>{const raw=String(row.area_name||row.node_area_name||row.area||row.region||'').trim().replace(/地区$/,'');return raw||provinceArea(rowProvince(row))};
   const rowWorldCountry=row=>rowProvince(row)||String(row.city||row.node_city||row.node_name||'').trim()||'未知';
   const rowCity=row=>{const local=String(row.local||row.node_local||'');const parts=local.split('/').map(x=>x.trim()).filter(Boolean);return parts.at(-1)||String(row.city||row.node_city||row.node_name||rowProvince(row)||rowWorldCountry(row)||'未知观测点')};
   const rowName=row=>{const name=String(row.node_name||'').trim(),city=rowCity(row);return city&&city!==name?city:(name||city)};
@@ -131,13 +135,14 @@
   document.querySelectorAll('#latency .latency-scope-tabs [data-scope]').forEach(button=>button.addEventListener('click',event=>{event.preventDefault();scope=button.dataset.scope||'china';selectedKey='';document.querySelectorAll('#latency .latency-scope-tabs [data-scope]').forEach(item=>{const active=item===button;item.classList.toggle('active',active);item.setAttribute('aria-selected',String(active));item.tabIndex=active?0:-1});button.blur();document.getElementById('latency-summary-results')?.setAttribute('aria-labelledby',scope==='china'?'latency-china-tab':'latency-overseas-tab');renderAll();requestAnimationFrame(()=>{if(document.activeElement&&typeof document.activeElement.blur==='function')document.activeElement.blur()})}));
   summaryBody.addEventListener('click',event=>{const button=event.target.closest?.('[data-group-key]');if(button){selectedKey=button.dataset.groupKey||'';renderSummary()}});
   window.addEventListener('resize',()=>chart?.resize());
+  window.__applyLatencySnapshot=next=>{if(!next||!Array.isArray(next.rows))return;data=next;allRows=next.rows;dataNode.textContent=JSON.stringify(next);renderAll()};
   renderAll();
  }
  function initLatencyLegacy(){
   const dataNode=document.getElementById('latency-data'),mapHost=document.getElementById('latency-map'),summaryBody=document.getElementById('latency-summary-body'),resultBody=document.getElementById('latency-result-body');
   if(!dataNode||!mapHost||!summaryBody)return;
   let data;try{data=JSON.parse(dataNode.textContent||'{}')}catch{return}
-  const allRows=Array.isArray(data.rows)?data.rows:[];
+  let allRows=Array.isArray(data.rows)?data.rows:[];
   const svg=mapHost.querySelector('#china-map');
   const tooltip=document.getElementById('latency-tooltip'),tooltipContent=document.getElementById('latency-tooltip-content'),closeTooltip=document.getElementById('latency-close-tooltip');
   const summaryCount=document.getElementById('latency-summary-count'),summaryLabel=document.getElementById('latency-summary-label'),resultScope=document.getElementById('latency-result-scope'),resultCount=document.getElementById('latency-result-count'),clearRegion=document.getElementById('latency-clear-region'),note=document.getElementById('latency-note'),stamp=document.getElementById('latency-stamp');
@@ -223,13 +228,14 @@
   document.querySelectorAll('[data-scope]').forEach(button=>button.addEventListener('click',()=>{scope=button.dataset.scope||'china';selection=null;hideTooltip();document.querySelectorAll('[data-scope]').forEach(item=>{const active=item===button;item.classList.toggle('active',active);item.setAttribute('aria-selected',String(active));item.tabIndex=active?0:-1});document.getElementById('latency-summary-results')?.setAttribute('aria-labelledby',scope==='china'?'latency-china-tab':'latency-overseas-tab');renderAll()}));
   summaryBody.addEventListener('click',event=>{const button=event.target.closest?.('[data-group-key]');if(!button)return;const key=button.dataset.groupKey;const group=grouped(visibleRows()).find(item=>item.key===key);if(group){selection={kind:'group',key,label:group.label+' · '+group.line};renderResults()}});
   if(clearRegion)clearRegion.addEventListener('click',()=>{selection=null;hideTooltip();renderAll()});
+  window.__applyLatencySnapshot=next=>{if(!next||!Array.isArray(next.rows))return;data=next;allRows=next.rows;dataNode.textContent=JSON.stringify(next);renderAll()};
   renderAll();
  }
  function initLatencyResultsOnly(){
   const dataNode=document.getElementById('latency-data'),resultBody=document.getElementById('latency-result-body');
   if(!dataNode||!resultBody||document.getElementById('latency-map'))return;
   let data;try{data=JSON.parse(dataNode.textContent||'{}')}catch{return}
-  const allRows=Array.isArray(data.rows)?data.rows:[];
+  let allRows=Array.isArray(data.rows)?data.rows:[];
   const resultScope=document.getElementById('latency-result-scope'),resultCount=document.getElementById('latency-result-count'),clearRegion=document.getElementById('latency-clear-region');
   let carrier='all',scope='all',selection=null;
   const fmt=value=>Number.isFinite(Number(value))&&Number(value)>0?Number(value).toFixed(1).replace(/\.0$/,'')+' ms':'—';
@@ -270,14 +276,32 @@
    if(running)return;
    running=true;setText('测试请求中…');
    try{
-    const response=await fetch('/api/latency/run',{method:'POST',headers:{'Accept':'application/json'},credentials:'same-origin',cache:'no-store'});
+    const runUrl=new URL('/api/latency/run',location.href),sk=new URL(location.href).searchParams.get('sk');
+    if(sk)runUrl.searchParams.set('sk',sk);
+    const response=await fetch(runUrl.pathname+runUrl.search,{method:'POST',headers:{'Accept':'application/json'},credentials:'same-origin',cache:'no-store'});
     if(!response.ok)throw new Error('HTTP '+response.status);
     const data=await response.json().catch(()=>({}));
     const current=data.current_run?.status||'running';
-    if(stamp)stamp.textContent='已发起手动观测 · '+(current==='running'?'正在采集，稍后刷新页面':'请刷新页面查看最新结果');
-    const speedStatus=statusText();if(speedStatus)speedStatus.textContent='已发起手动观测 · 页面将在稍后刷新';
-    setText('已发起 · 刷新中…');
-    setTimeout(()=>location.reload(),3500);
+    if(stamp)stamp.textContent='已发起手动观测 · 正在采集最新结果…';
+    const speedStatus=statusText();if(speedStatus)speedStatus.textContent='已发起手动观测 · 正在采集最新结果…';
+    setText('采集中…');
+    const prevAt=(()=>{try{return JSON.parse(document.getElementById('latency-data')?.textContent||'{}').measured_at||''}catch{return''}})();
+    const latestUrl=new URL('/api/latency/latest',location.href);latestUrl.searchParams.set('fresh','1');if(sk)latestUrl.searchParams.set('sk',sk);
+    let updated=false;
+    for(let i=0;i<18;i++){
+      await new Promise(r=>setTimeout(r,2000));
+      try{
+        const lr=await fetch(latestUrl.pathname+latestUrl.search,{headers:{'Accept':'application/json'},credentials:'same-origin',cache:'no-store'});
+        if(!lr.ok)continue;
+        const next=await lr.json();
+        if(next&&Array.isArray(next.rows)&&next.rows.length){
+          if(typeof window.__applyLatencySnapshot==='function')window.__applyLatencySnapshot(next);
+          if(next.measured_at&&next.measured_at!==prevAt&&(next.status==='finished'||next.status==='partial')){updated=true;break}
+        }
+      }catch{}
+    }
+    running=false;setText('立即测试');
+    if(!updated&&stamp)stamp.textContent='观测仍在后台更新 · 已保留当前结果';
    }catch{
     running=false;setText('立即测试');
     if(stamp)stamp.textContent='手动观测发起失败，请稍后重试';

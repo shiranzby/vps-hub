@@ -1,0 +1,12 @@
+{
+  "id": "latency-probe",
+  "name": "各地延迟观测插件",
+  "version": "1.0.0",
+  "category": "probe",
+  "type": "panel",
+  "requires": ["subd-panel"],
+  "slots": ["dashboard:30", "nav:/speed", "speed:20"],
+  "routes": ["/speed", "/api/latency/latest", "/api/latency/run"],
+  "config_keys": ["latency_worker_url", "latency_monitor_id", "latency_worker_admin_token"],
+  "description": "对接 KKCE Observer Worker，提供中国/海外地图、三大运营商与七大区统计及无刷新即时重测。"
+}

@@ -100,6 +100,18 @@ func invalidateLatencyCache() {
 	latencyCache.Unlock()
 }
 
+func latencyLatestHandler(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("fresh") == "1" {
+		latencyCache.Lock()
+		latencyCache.expiresAt = time.Time{}
+		latencyCache.Unlock()
+	}
+	snap := loadLatencyMonitor()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	io.WriteString(w, latencyJSON(snap))
+}
+
 func latencyRunHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)

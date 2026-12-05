@@ -1,7 +1,7 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{BRAND}} · 链路看板</title><style>{{CSS}}</style></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><title>{{BRAND}}</title><style>{{CSS}}</style></head><body>
 <div class="app">{{NAV}}<main class="content dashboard">
-<header class="masthead"><div class="row"><div><h1>链路看板</h1><p class="meta">{{BRAND}} · 代理与内网穿透运营总览</p></div><div class="tools">{{TOOLS}}</div></div></header>
 <div class="dashboard-board">
+<header class="masthead"><div class="row"><div><h1>链路看板</h1><p class="meta">{{BRAND}} · 节点链路与运行状态总览</p></div><div class="tools">{{TOOLS}}</div></div></header>
 <section class="overview section first">
  <div class="server-identity"><div><h2 class="server-title"><i class="status-dot {{OV_STATE_CLS}}"></i>{{BRAND}}</h2><p class="meta">{{OV_REGION}} · 独立 VPS · {{OV_STATE}}</p></div><dl class="server-meta"><div><dt>系统</dt><dd>{{OV_OS}}</dd></div><div><dt>运行时间</dt><dd>{{OV_UPTIME}}</dd></div><div><dt>更新时间</dt><dd>{{TS}}</dd></div></dl></div>
  <div class="metrics">
@@ -11,44 +11,8 @@
   <div class="metric-cell"><div class="metric-label metric-title-row"><span>月流量</span><small class="reset-note">{{RESET_NOTE}}</small></div><div class="metric-value" data-metric-split>{{OV_MONTH}}</div><div class="meter"><i style="width:{{OV_MONTH_PCT}}"></i></div><small>&nbsp;</small></div>
  </div>
 </section>
-<section class="section bandwidth-trend"><div class="section-head"><h2>带宽趋势</h2><div class="bandwidth-actions"><a class="quiet-link" href="/speed">查看测速历史</a>{{SPEED_TOGGLE}}</div></div><div class="last-speed-summary">{{LAST_SPEED_SUMMARY}}</div><script type="application/json" id="sp-chart">{{SP_CHART_JSON}}</script><div class="chart" data-chart data-h="250"></div></section>
-<section class="section latency-section" id="latency" aria-labelledby="latency-title">
- <div class="section-head"><h2 id="latency-title">各地延迟</h2><div class="section-head-actions"><span class="h-sub" id="latency-stamp">{{LATENCY_STATUS}}</span><button type="button" class="plain latency-run-button" data-latency-run>立即测试</button><a class="quiet-link" href="/speed">查看完整观测结果</a></div></div>
- <div class="filter-bar latency-filterbar">
-  <div class="carrier-filter latency-filters" role="group" aria-label="延迟观测运营商筛选">
-   <button type="button" class="filter latency-filter active" data-carrier="all" aria-pressed="true">全部</button>
-   <button type="button" class="filter latency-filter" data-carrier="电信" aria-pressed="false">电信</button>
-   <button type="button" class="filter latency-filter" data-carrier="联通" aria-pressed="false">联通</button>
-   <button type="button" class="filter latency-filter" data-carrier="移动" aria-pressed="false">移动</button>
-   <button type="button" class="filter latency-filter" data-carrier="其他" aria-pressed="false">其他</button>
-  </div>
-  <div class="summary-tabs latency-scope-tabs" role="tablist" aria-label="观测范围">
-   <button class="filter active" role="tab" id="latency-china-tab" aria-controls="latency-summary-results" aria-selected="true" data-scope="china">中国地区</button>
-   <button class="filter" role="tab" id="latency-overseas-tab" aria-controls="latency-summary-results" aria-selected="false" tabindex="-1" data-scope="overseas">海外地区</button>
-  </div>
- </div>
- <script type="application/json" id="latency-data">{{LATENCY_DATA}}</script>
- <div class="latency-layout">
-  <div class="map-panel">
-   <div class="map-stage" id="latency-map" aria-label="各地区延迟地图"><div id="myEchart" role="img" aria-label="各地区延迟地图"></div></div>
-   <p class="module-note">地图按当前线路的地区平均延迟着色；灰色表示没有观测结果。鼠标悬浮显示 KKCE 风格明细，切换中国/海外时地图同步切换。</p>
-  </div>
-  <div class="summary-panel">
-   <div class="probe-progress latency-progress" id="latency-progress" hidden><span id="latency-progress-label"></span><div class="progress-meter"><progress id="latency-progress-bar" max="100" value="0" aria-label="监测点结果返回进度"></progress><span id="latency-progress-value">0%</span></div><span class="progress-detail" id="latency-progress-detail"></span></div>
-   <div class="table-scroll" id="latency-summary-results" role="tabpanel" tabindex="0" aria-labelledby="latency-china-tab">
-    <table class="summary-table latency-summary-table"><thead><tr><th id="latency-summary-label">地区 / 运营商</th><th>最快</th><th>最慢</th><th>平均</th></tr></thead><tbody id="latency-summary-body">{{LATENCY_SUMMARY}}</tbody></table>
-   </div>
-   <div class="probe-count" id="latency-summary-count">—</div>
-   <p class="module-note" id="latency-note">只显示 Worker 最近一次已返回的真实结果；未返回、超时和无观测区域单独保留，不会伪装成 0ms。</p>
-  </div>
- </div>
-</section>
-<aside class="section subscriptions subscription-sidebar" id="subscription" aria-label="订阅地址"><h2>订阅地址 <span class="info" title="下载服务为9506；HY2节点使用UDP9501">ⓘ</span></h2>{{SUB_SECTION}}</aside>
-<section class="section connectivity">
- <div class="section-head"><h2>AI 服务可达性</h2><span class="h-sub">由 {{BRAND}} 直接检测 · 每5分钟刷新</span></div>
- <div class="ai-service-list">{{AI_SERVICES}}</div>
-</section>
-<section class="section background-services"><div class="section-head"><h2>后台服务</h2><span class="h-sub">{{N_ACTIVE}} / {{N_TOTAL}} 项进程运行中</span></div><div class="service-strip"><span>sing-box {{S_SB}}</span><span>nps {{S_NPS}}</span><span>subd {{S_SUBD}}</span><span>访问统计 {{S_STATS}}</span><span>监控 {{S_MON}}</span></div><p class="h-sub">实时 ↑ {{OV_UP}} · ↓ {{OV_DOWN}} · 本月 ↑ {{OV_MONTH_UP}} · ↓ {{OV_MONTH_DOWN}}</p></section>
+{{DASHBOARD_SLOTS}}
+<aside class="section subscriptions subscription-sidebar" id="subscription" aria-label="代理接入与订阅"><h2>代理接入与订阅</h2>{{SUB_SECTION}}</aside>
+<section class="section background-services"><div class="section-head"><h2>后台服务</h2><span class="h-sub">{{N_ACTIVE}} / {{N_TOTAL}} 项进程运行中</span></div><div class="service-strip">{{SERVICE_STRIP}}</div><p class="h-sub">实时 ↑ {{OV_UP}} · ↓ {{OV_DOWN}} · 本月 ↑ {{OV_MONTH_UP}} · ↓ {{OV_MONTH_DOWN}}</p></section>
 </div></main></div>
-<div class="map-tooltip" id="latency-tooltip" role="dialog" aria-label="地区观测明细" hidden><div id="latency-tooltip-content"></div><button class="plain" id="latency-close-tooltip" type="button" hidden>关闭明细</button></div>
-<script>{{LATENCY_ECHARTS}}</script><script>{{LATENCY_CHINA}}</script><script>{{LATENCY_WORLD}}</script><script>{{CHART_JS}}</script></body></html>
+{{EXTRA_SCRIPTS}}<script>{{CHART_JS}}</script></body></html>

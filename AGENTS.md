@@ -18,6 +18,21 @@
    - 被穿透设备（Linux / 群晖 NAS）统一使用 `scripts/npc-install.sh`（支持 `--conf-only <path>` 自动备份并更新 `npc.conf`，或直接安装 `npc.service`），也可在 `nps-web` 面板点击「生成 NPC 配置」一键复制。
 5. **EasyTier KCP 代理默认关闭**：
    - `easytier.config.enable_kcp_proxy` 保持 `false`（除非用户明确要求开启），避免部分 NAT/Wi-Fi 出现 Ping 通但 TCP 超时。
+6. **链路看板（`subd-panel`）标准 `PanelPlugin` 槽位插件化**：
+   - `subd-panel` 通过 [plugin_registry.go](core/subd-panel/plugin_registry.go) 与 [plugins_builtin.go](core/subd-panel/plugins_builtin.go) 实现标准插件自注册；底座仅负责登录鉴权、主机概览与 `/`、`/settings` 核心路由。
+   - 导航、主栏卡片、右侧 390px 通顶栏卡片、`/speed` 测速子模块及底部进程状态条均按 `enabled_plugins`（兼容 `/etc/vps-hub/vps.json`）动态插槽装配，未启用时零渲染且接口返回 `404`：
+     - `sing-box` → 右侧栏客户端订阅 / 代理链接（HY2·VLESS·SOCKS5·HTTP·HTTPS）/ 代理凭据 / 扫码导入（支持 `direct_only: true` 隐藏 CF）
+     - `bandwidth-test` → 首页「带宽趋势」+ `/speed` 带宽历史 + `/api/speed/toggle`
+     - `latency-probe` → 首页「各地延迟」KKCE 地图 + `/speed` 延迟观测 + `/api/latency/latest`（局部无刷新）+ `/api/latency/run`
+     - `ai-reach` → 首页「AI 服务可达性」卡片（默认开启，可用 `-ai-reach` 关闭）
+     - `outbound-guard` → 右侧栏「出站保护」卡片（如 GCP 190 GiB/月）并同步至月流量/订阅信息
+     - `nps` → `/nps`；`nas-index` → `/nas`；`agent-stats` → `/agent`；`shypanel-agent` → 探针状态条
+   - 节点预设模板见 `examples/preset-{full-vps,gcp-free,minimal-probe}.json`；后续新增功能只需新增 1 个实现 `PanelPlugin` 的文件并 `init()` 注册，无需改动底座。
+7. **代理自订阅回环、服务端真链式、协议对齐与 GCP \$0 账单红线**：
+   - **多节点协议对齐标准**：所有代理节点在部署 `sing-box` 时必须统一对齐完整入站协议：**VLESS Reality**（`8443`/`9501` TCP）、**Hysteria2**（`9501` UDP）、**Mixed（HTTP + SOCKS5）**（`9504` TCP，带 `users` 鉴权）、以及 **HTTPS 代理**（`9507` TCP TLS）；同时每个节点需保留一个**灰云直连域名**（如 `hk-direct.shyvps.cc.cd`、`tianrunyi.cc.cd`、`oregon.shyvps.cc.cd`）供 SOCKS5/HTTP/HY2/VLESS 直连，避免橙云阻断非 HTTP 流量。
+   - **自订阅回环**：客户端订阅规则将面板域名指向代理组时，`sing-box` 服务端通过 `route-options (override_address: "127.0.0.1")` + `direct` 承接本机面板域名 `80/443`，确保连着本机代理也能毫秒级更新自身订阅。
+   - **链式落地代理**：优先采用服务端 `sing-box` `hysteria2` 多用户 `auth_user` 路由转发（单跳客户端→中转机→美西落地，延迟仅增加两机间内网 RTT）；**禁止**用客户端 `dialer-proxy` 套娃双层握手（会引入多次跨洋 RTT 与 HY2-over-HY2 抖动）。
+   - **GCP 永久免费主机红线**：DNS 仅用灰云（`proxied: false`，避免被橙云触发 Carrier Peering 回源计费）；Nginx 默认开启未知 Host / 直连 IP 零字节丢弃（`return 444` + `ssl_reject_handshake on`）；代理出口对 Cloudflare/Fastly/Akamai CIDR 先 `resolve (ipv4_only)` 再分流至非 CF 落地节点；监控探针经本机代理上报；严守 190 GiB/月 硬熔断上限。
 
 ---
 
@@ -38,10 +53,11 @@ vpsctl config set host domain "<主域名>"
 ```bash
 vpsctl install --with-web sing-box nps easytier
 ```
-- 需要完整原版瑞士双列链路看板（含带宽趋势图、ECharts 各地延迟地图、右侧六入口订阅栏、NAS 索引与代理统计）时，直接安装 `subd-panel` 插件（默认监听 `0.0.0.0:9506`，与 `panel-core` 二选一或错开端口并存）：
+- 需要瑞士极简双列链路看板底座时安装 `subd-panel`（默认仅暴露 `/` 与 `/settings`；按需叠加 `nps`、`nas-index`、`speed-latency`、`agent-stats` 才在侧边栏出现对应二级导航）：
 ```bash
 vpsctl install subd-panel
 vpsctl config set subd-panel brand_name "SG-VPS"
+vpsctl config set subd-panel profile_title "🇸🇬 | 新加坡"
 vpsctl config set subd-panel subscribe_host "example.com"
 vpsctl apply subd-panel
 ```
@@ -109,5 +125,5 @@ vpsctl infra sync
 - `registry.json` 与 `plugins/<id>/plugin.json` 的 `id`、`type`、`web_plugin` / `target_service` 一致。
 - 所有 `.sh` 与 `bin/vpsctl` 使用 LF 换行符并通过 `bash -n`。
 - 所有 HTML 内联 `<script>` 通过 `node --check`，不使用多余装饰性 SVG/Emoji。
-- `cd core/panel-core && go test ./...` 通过。
+- `cd core/panel-core && go test ./...` 与 `cd core/subd-panel && go test ./...` 全部通过。
 - 仓库内零个人密钥、Token、私密域名或真实 IP 硬编码。
