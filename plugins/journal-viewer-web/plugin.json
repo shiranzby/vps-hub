@@ -1,0 +1,22 @@
+{
+  "id": "journal-viewer-web",
+  "name": "系统日志观测页 (journalctl)",
+  "category": "ops",
+  "type": "web",
+  "version": "1.0.0",
+  "description": "零常驻内存纯 Action 日志观测页：在 /hub 面板内按服务单元、行数与日志级别只读查看 systemd journalctl 日志，支持严格白名单校验",
+  "requires": [
+    "subd-panel"
+  ],
+  "menu": {
+    "group": "安全与运维",
+    "label": "系统日志",
+    "order": 90
+  },
+  "route": "/p/journal",
+  "ui": "ui/index.html",
+  "actions": {
+    "units": "actions/units.sh",
+    "logs": "actions/logs.sh"
+  }
+}

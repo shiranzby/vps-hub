@@ -1,0 +1,22 @@
+{
+  "id": "ddns-updater",
+  "name": "轻量多厂商动态域名 (DDNS)",
+  "category": "ops",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "零常驻内存动态域名定时更新插件：复用 lib/infra.py 多厂商 DNS 引擎 (Cloudflare / DNSPod / Aliyun) 与本地 IP 变更缓存，仅在公网 IP 变化时调用 API",
+  "systemd_service": "vps-hub-ddns.timer",
+  "backup_paths": [
+    "/var/lib/vps-hub/ddns-cache.json"
+  ],
+  "config_schema": [
+    { "key": "records", "label": "待更新域名列表（每行一个 FQDN）", "type": "list", "default": [], "placeholder": "home.example.com" },
+    { "key": "record_types", "label": "记录类型", "type": "select", "default": "A", "options": ["A", "AAAA", "A+AAAA"], "required": true },
+    { "key": "provider", "label": "DNS 厂商", "type": "select", "default": "auto", "options": ["auto", "cloudflare", "dnspod", "aliyun"], "required": true },
+    { "key": "proxied", "label": "开启 Cloudflare 代理（仅 Cloudflare 有效）", "type": "bool", "default": false },
+    { "key": "ipv4_check_url", "label": "IPv4 公网探测 URL", "type": "string", "default": "https://api.ipify.org" },
+    { "key": "ipv6_check_url", "label": "IPv6 公网探测 URL", "type": "string", "default": "https://api64.ipify.org" },
+    { "key": "update_host_state", "label": "同步回写 host.ipv4 / host.ipv6 到 vps.json", "type": "bool", "default": false },
+    { "key": "schedule", "label": "定时检测表达式 (OnCalendar，留空关闭)", "type": "string", "default": "*:0/5" }
+  ]
+}

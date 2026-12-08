@@ -1,0 +1,105 @@
+<div class="hub-card">
+  <div class="hub-card-hd">
+    <h3>系统服务日志 (journalctl 只读)</h3>
+    <button class="btn sm" type="button" id="jv-refresh">刷新日志</button>
+  </div>
+  <div class="hub-form">
+    <div class="hub-field">
+      <label for="jv-unit-sel">选择服务单元</label>
+      <select id="jv-unit-sel"></select>
+    </div>
+    <div class="hub-field">
+      <label for="jv-unit-custom">手动指定单元（优先于下拉框）</label>
+      <input id="jv-unit-custom" type="text" placeholder="例如 subd / nginx / cloudflared">
+    </div>
+    <div class="hub-field">
+      <label for="jv-lines">显示行数</label>
+      <select id="jv-lines">
+        <option value="50">50</option>
+        <option value="100" selected>100</option>
+        <option value="200">200</option>
+        <option value="500">500</option>
+      </select>
+    </div>
+    <div class="hub-field">
+      <label for="jv-prio">日志级别过滤</label>
+      <select id="jv-prio">
+        <option value="">全部级别</option>
+        <option value="emerg">emerg</option>
+        <option value="alert">alert</option>
+        <option value="crit">crit</option>
+        <option value="err">err</option>
+        <option value="warning">warning</option>
+        <option value="notice">notice</option>
+        <option value="info">info</option>
+        <option value="debug">debug</option>
+      </select>
+    </div>
+  </div>
+  <pre class="hub-out" id="jv-out">正在加载服务单元列表…</pre>
+</div>
+<script>
+(function(){
+  "use strict";
+  var sel = document.getElementById("jv-unit-sel");
+  var custom = document.getElementById("jv-unit-custom");
+  var linesEl = document.getElementById("jv-lines");
+  var prioEl = document.getElementById("jv-prio");
+  var out = document.getElementById("jv-out");
+  var refreshBtn = document.getElementById("jv-refresh");
+
+  function currentUnit(){
+    var manual = (custom.value || "").trim();
+    return manual || sel.value || "";
+  }
+
+  async function loadLogs(){
+    var unit = currentUnit();
+    if(!unit){
+      out.textContent = "请选择或输入一个 systemd 服务单元名称。";
+      return;
+    }
+    out.textContent = "正在读取 " + unit + " 日志…";
+    try {
+      var res = await window.vpsHub.action("journal-viewer-web", "logs", {
+        unit: unit,
+        lines: parseInt(linesEl.value, 10) || 100,
+        priority: prioEl.value || ""
+      });
+      out.textContent = res.output || "(无日志输出)";
+    } catch(e){
+      out.textContent = "读取失败: " + e.message;
+    }
+  }
+
+  async function init(){
+    try {
+      var res = await window.vpsHub.action("journal-viewer-web", "units", {});
+      var list = (res.data && Array.isArray(res.data.units)) ? res.data.units : [];
+      sel.innerHTML = "";
+      list.forEach(function(u){
+        var opt = document.createElement("option");
+        opt.value = u;
+        opt.textContent = u;
+        sel.appendChild(opt);
+      });
+      if(list.length){
+        await loadLogs();
+      } else {
+        out.textContent = "未发现可用服务单元，请在上方手动输入单元名。";
+      }
+    } catch(e){
+      out.textContent = "获取服务列表失败: " + e.message;
+    }
+  }
+
+  refreshBtn.addEventListener("click", loadLogs);
+  sel.addEventListener("change", function(){
+    if(!(custom.value || "").trim()){ loadLogs(); }
+  });
+  linesEl.addEventListener("change", loadLogs);
+  prioEl.addEventListener("change", loadLogs);
+
+  init();
+}());
+</script>

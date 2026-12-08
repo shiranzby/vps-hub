@@ -1,0 +1,21 @@
+{
+  "id": "cloudflared-tunnel",
+  "name": "Cloudflare Tunnel 零入站端口隧道 (cloudflared)",
+  "category": "tunnel",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "轻量零入站端口出向隧道（约 15 MB 内存，自动注入 tiny 内存限额）：支持 Token 与本地 config.yml 两种接入模式，Token 经独立 0600 环境文件注入不暴露于进程参数",
+  "systemd_service": "cloudflared",
+  "backup_paths": [
+    "/etc/cloudflared"
+  ],
+  "config_schema": [
+    { "key": "mode", "label": "运行模式", "type": "select", "default": "token", "options": ["token", "config"], "required": true },
+    { "key": "tunnel_token", "label": "Tunnel Token（token 模式填）", "type": "password", "default": "", "help": "写入 /etc/cloudflared/token.env (chmod 600)，不出现在命令行参数中" },
+    { "key": "config_path", "label": "配置文件路径（config 模式填）", "type": "string", "default": "/etc/cloudflared/config.yml" },
+    { "key": "protocol", "label": "传输协议", "type": "select", "default": "auto", "options": ["auto", "quic", "http2"], "required": true },
+    { "key": "metrics_listen", "label": "指标监听地址（留空关闭）", "type": "string", "default": "127.0.0.1:20241" },
+    { "key": "extra_args", "label": "额外启动参数", "type": "string", "default": "" },
+    { "key": "binary_url", "label": "自定义 cloudflared 下载地址（留空用官方源）", "type": "string", "default": "" }
+  ]
+}

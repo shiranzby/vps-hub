@@ -90,13 +90,17 @@
   }
 
   function renderMarket(){
-    var list = (overview.plugins || []).filter(function(p){ return p.manifest.type !== "web"; });
+    var list = (overview.plugins || []).filter(function(p){ return p.manifest.type !== "web" || !p.manifest.target_service; });
     view.innerHTML = '<div class="hub-grid">' + list.map(function(p){
       var m = p.manifest;
       var svcs = Object.keys(p.services || {}).map(function(k){ return k + ":" + p.services[k]; }).join(" · ");
       var badge = p.installed ? '<span class="pill ok">已安装</span>' : '<span class="tag">未安装</span>';
+      var hasSchema = !!(m.config_schema && m.config_schema.length);
+      var primaryInstalledBtn = (!hasSchema && p.has_ui)
+        ? '<button class="btn quiet sm" data-open="web:' + esc(m.id) + '">打开</button>'
+        : '<button class="btn quiet sm" data-cfg="' + esc(m.id) + '">配置</button>';
       var btns = p.installed
-        ? '<button class="btn quiet sm" data-cfg="' + esc(m.id) + '">配置</button>'
+        ? primaryInstalledBtn
           + (m.id !== "subd-panel" ? '<button class="btn quiet sm" data-rm="' + esc(m.id) + '">卸载</button>' : '')
         : '<button class="btn sm" data-inst="' + esc(m.id) + '">安装' + (m.web_plugin ? ' (+Web)' : '') + '</button>';
       return '<div class="hub-card"><div class="hub-card-hd"><h3>' + esc(m.name) + '</h3>' + badge + '</div>'
@@ -131,6 +135,13 @@
     view.querySelectorAll("[data-cfg]").forEach(function(b){
       b.addEventListener("click", function(){
         currentTab = "cfg:" + b.getAttribute("data-cfg");
+        render();
+      });
+    });
+    view.querySelectorAll("[data-open]").forEach(function(b){
+      b.addEventListener("click", function(){
+        currentTab = b.getAttribute("data-open");
+        showOut("");
         render();
       });
     });

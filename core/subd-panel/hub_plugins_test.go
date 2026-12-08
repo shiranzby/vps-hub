@@ -83,6 +83,10 @@ func TestHubRegistryMatchesAllDiskPluginsAndSingleCore(t *testing.T) {
 		"swap-zram-tuner",
 		"caddy-proxy",
 		"notify-bot",
+		"acme-multi-dns",
+		"ddns-updater",
+		"cloudflared-tunnel",
+		"journal-viewer-web",
 	} {
 		if _, exists := byID[mustHave]; !exists {
 			t.Fatalf("expected newly added plugin %q in registry", mustHave)
@@ -142,14 +146,19 @@ func TestHubDeclarativeConfigBidirectionalSyncAndActionWhitelist(t *testing.T) {
 	}
 
 	// 2. Reject undeclared action names (security whitelist)
-	req2, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/plugins/static-site-web/action/arbitrary_shell", nil)
-	resp2, err := http.DefaultClient.Do(req2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp2.Body.Close()
-	if resp2.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 for undeclared plugin action, got %d", resp2.StatusCode)
+	for _, path := range []string{
+		"/api/plugins/static-site-web/action/arbitrary_shell",
+		"/api/plugins/journal-viewer-web/action/arbitrary_exec",
+	} {
+		req2, _ := http.NewRequest(http.MethodPost, srv.URL+path, nil)
+		resp2, err := http.DefaultClient.Do(req2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp2.Body.Close()
+		if resp2.StatusCode != http.StatusNotFound {
+			t.Fatalf("expected 404 for undeclared plugin action %s, got %d", path, resp2.StatusCode)
+		}
 	}
 }
 
