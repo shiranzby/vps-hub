@@ -1,0 +1,18 @@
+<div class="hub-card">
+  <div class="hub-card-hd">
+    <h3>frps 运行状态与 frpc.toml 模板</h3>
+    <button class="btn quiet sm" type="button" onclick="frpLoad()">刷新</button>
+  </div>
+  <pre class="hub-out" id="frp-out">正在读取…</pre>
+</div>
+<script>
+async function frpLoad(){
+  var el = document.getElementById("frp-out");
+  try {
+    var r = await window.vpsHub.action("frp-web", "status");
+    var d = r.data || {};
+    el.textContent = "=== Server Info ===\n" + JSON.stringify(d.server_info || {}, null, 2) + "\n\n=== frpc.toml ===\n" + (d.frpc_template || "");
+  } catch(e){ el.textContent = "读取失败: " + e.message; }
+}
+frpLoad();
+</script>

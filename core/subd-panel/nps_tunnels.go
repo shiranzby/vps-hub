@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -8,9 +9,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -19,19 +22,91 @@ import (
 	"time"
 )
 
-const (
-	npsHostsPath       = "/opt/nps/conf/hosts.json"
-	npsNginxSitePath   = "/etc/nginx/sites-available/shw-vpn.conf"
-	nasIndexPath       = "/var/lib/nasidx/services.json"
-	npsCertificatePath = "/etc/letsencrypt/live/shw-vpn/fullchain.pem"
-	npsCertificateHook = "/usr/local/libexec/subd-cloudflare-dns01.py"
-	cloudflareZoneName = "example.net"
-	de5CloudflareZone  = "example.com"
-	cloudflareAPIBase  = "https://api.cloudflare.com/client/v4"
-	npsHostSeparator   = "*#*"
-	npsHostsBackupBase = "/opt/nps/conf/hosts.json.bak-vpn-panel-"
-	panelAliasHost     = "panel.example.com"
+var (
+	npsHostsPath        = "/opt/nps/conf/hosts.json"
+	npsClientsPath      = "/opt/nps/conf/clients.json"
+	npsConfPath         = "/opt/nps/conf/nps.conf"
+	npsNginxSitesDir    = "/etc/nginx/sites-enabled"
+	npsNginxFallbackDir = "/etc/nginx/sites-available"
+	nasIndexPath        = "/var/lib/nasidx/services.json"
+	npsCertsLiveDir     = "/etc/letsencrypt/live"
+	npsSecretsDir       = "/root/.secrets"
+	cloudflareAPIBase   = "https://api.cloudflare.com/client/v4"
+	npsHostSeparator    = "*#*"
+	npsHostsBackupBase  = "/opt/nps/conf/hosts.json.bak-vpn-panel-"
 )
+
+type npsEndpoints struct {
+	WebAddr       string
+	WebPort       int
+	HTTPProxyAddr string
+	HTTPProxyPort int
+	BridgePort    int
+}
+
+func npsLocalEndpoints() npsEndpoints {
+	ep := npsEndpoints{
+		WebAddr:       "127.0.0.1:9402",
+		WebPort:       9402,
+		HTTPProxyAddr: "127.0.0.1:9403",
+		HTTPProxyPort: 9403,
+		BridgePort:    9502,
+	}
+	raw, err := os.ReadFile(npsConfPath)
+	if err != nil {
+		return ep
+	}
+	vals := map[string]string{}
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		if eq := strings.IndexByte(line, '='); eq > 0 {
+			vals[strings.ToLower(strings.TrimSpace(line[:eq]))] = strings.TrimSpace(line[eq+1:])
+		}
+	}
+	normIP := func(ip string) string {
+		ip = strings.TrimSpace(ip)
+		if ip == "" || ip == "0.0.0.0" || ip == "::" {
+			return "127.0.0.1"
+		}
+		return ip
+	}
+	if p, err := strconv.Atoi(vals["web_port"]); err == nil && p > 0 && p <= 65535 {
+		ep.WebPort = p
+		ep.WebAddr = net.JoinHostPort(normIP(vals["web_ip"]), strconv.Itoa(p))
+	}
+	if p, err := strconv.Atoi(vals["http_proxy_port"]); err == nil && p > 0 && p <= 65535 {
+		ep.HTTPProxyPort = p
+		ep.HTTPProxyAddr = net.JoinHostPort(normIP(vals["http_proxy_ip"]), strconv.Itoa(p))
+	}
+	if p, err := strconv.Atoi(vals["bridge_port"]); err == nil && p > 0 && p <= 65535 {
+		ep.BridgePort = p
+	}
+	return ep
+}
+
+func discoverNPSClientLocalIP() string {
+	raw, err := os.ReadFile(npsClientsPath)
+	if err != nil {
+		return ""
+	}
+	for _, chunk := range strings.Split(string(raw), npsHostSeparator) {
+		chunk = strings.TrimSpace(chunk)
+		if chunk == "" {
+			continue
+		}
+		var doc map[string]any
+		if json.Unmarshal([]byte(chunk), &doc) == nil {
+			if addr := strings.TrimSpace(npsString(doc["LocalAddr"])); addr != "" {
+				return addr
+			}
+		}
+	}
+	return ""
+}
 
 type npsTunnelView struct {
 	ID       int    `json:"id"`
@@ -127,7 +202,7 @@ func probeNPSTunnel(host string) bool {
 			return http.ErrUseLastResponse
 		},
 	}
-	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:9403/", nil)
+	req, err := http.NewRequest(http.MethodGet, "http://"+npsLocalEndpoints().HTTPProxyAddr+"/", nil)
 	if err != nil {
 		return false
 	}
@@ -221,6 +296,249 @@ func npsCommandTimeout(timeout time.Duration, args ...string) error {
 	return nil
 }
 
+// ---------- Dynamic Nginx Discovery (Zero Hardcoding) ----------
+
+func nginxServerBlocks(text string) []string {
+	var blocks []string
+	i := 0
+	for i < len(text) {
+		idx := strings.Index(text[i:], "server")
+		if idx < 0 {
+			break
+		}
+		pos := i + idx
+		// Ensure "server" is a standalone keyword followed by whitespace and '{'.
+		if pos > 0 {
+			prev := text[pos-1]
+			if (prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z') || (prev >= '0' && prev <= '9') || prev == '_' || prev == '-' {
+				i = pos + len("server")
+				continue
+			}
+		}
+		j := pos + len("server")
+		for j < len(text) && (text[j] == ' ' || text[j] == '\t' || text[j] == '\r' || text[j] == '\n') {
+			j++
+		}
+		if j >= len(text) || text[j] != '{' {
+			i = pos + len("server")
+			continue
+		}
+		depth := 0
+		end := j
+		for end < len(text) {
+			switch text[end] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					blocks = append(blocks, text[pos:end+1])
+					i = end + 1
+					goto nextBlock
+				}
+			}
+			end++
+		}
+		break
+	nextBlock:
+	}
+	return blocks
+}
+
+func parseNginxServerNames(block string) []string {
+	var names []string
+	scanner := bufio.NewScanner(strings.NewReader(block))
+	for scanner.Scan() {
+		line := scanner.Text()
+		if hash := strings.IndexByte(line, '#'); hash >= 0 {
+			line = line[:hash]
+		}
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "server_name ") && !strings.HasPrefix(line, "server_name\t") {
+			continue
+		}
+		rest := strings.TrimSpace(line[len("server_name"):])
+		if semi := strings.IndexByte(rest, ';'); semi >= 0 {
+			rest = rest[:semi]
+		}
+		for _, tok := range strings.Fields(rest) {
+			tok = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(tok), "."))
+			if tok != "" && tok != "_" {
+				names = append(names, tok)
+			}
+		}
+	}
+	return names
+}
+
+func parseNginxProxyDomains(text, proxyMarker string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, block := range nginxServerBlocks(text) {
+		if !strings.Contains(block, proxyMarker) {
+			continue
+		}
+		for _, name := range parseNginxServerNames(block) {
+			if !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func readAllNginxSiteConfigs() string {
+	var buf strings.Builder
+	readDir := func(dir string, skipBackups bool) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if skipBackups && (name == "default" || strings.Contains(name, ".bak")) {
+				continue
+			}
+			raw, rerr := os.ReadFile(filepath.Join(dir, name))
+			if rerr == nil {
+				buf.Write(raw)
+				buf.WriteByte('\n')
+			}
+		}
+	}
+	if npsNginxSitesDir != "" {
+		readDir(npsNginxSitesDir, true)
+	}
+	if buf.Len() == 0 && npsNginxFallbackDir != "" {
+		readDir(npsNginxFallbackDir, true)
+	}
+	return buf.String()
+}
+
+func discoverNginxProxyDomains(proxyMarker string) []string {
+	return parseNginxProxyDomains(readAllNginxSiteConfigs(), proxyMarker)
+}
+
+func nginxPatternsCover(patterns []string, host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	for _, p := range patterns {
+		p = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(p), "."))
+		if p == "" {
+			continue
+		}
+		if p == host {
+			return true
+		}
+		if strings.HasPrefix(p, "*.") {
+			base := strings.TrimPrefix(p, "*.")
+			if strings.HasSuffix(host, "."+base) && len(host) > len(base)+1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func publicHTTPSPort() int {
+	if cfg.HTTPSPort > 0 && cfg.HTTPSPort <= 65535 {
+		return cfg.HTTPSPort
+	}
+	return 443
+}
+
+func publicHTTPSHostPort(host string) string {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return ""
+	}
+	p := publicHTTPSPort()
+	if p != 443 {
+		return fmt.Sprintf("%s:%d", host, p)
+	}
+	return host
+}
+
+func publicHTTPSURL(host string) string {
+	hp := publicHTTPSHostPort(host)
+	if hp == "" {
+		return ""
+	}
+	return "https://" + hp
+}
+
+func npsPanelHost() string {
+	hosts := discoverNginxProxyDomains("proxy_pass http://" + npsLocalEndpoints().WebAddr)
+	for _, h := range hosts {
+		if !strings.HasPrefix(h, "*.") {
+			return h
+		}
+	}
+	sub := strings.TrimSpace(cfg.SubscribeHost)
+	if sub != "" {
+		return "nps." + sub
+	}
+	return "localhost"
+}
+
+func npsManagementHosts() []string {
+	hosts := discoverNginxProxyDomains("proxy_pass http://" + npsLocalEndpoints().WebAddr)
+	if len(hosts) > 0 {
+		return hosts
+	}
+	if sub := strings.TrimSpace(cfg.SubscribeHost); sub != "" {
+		return []string{"nps." + sub}
+	}
+	return nil
+}
+
+func npsAllowedDomainSummary() string {
+	patterns := discoverNginxProxyDomains("proxy_pass http://" + npsLocalEndpoints().HTTPProxyAddr)
+	if len(patterns) == 0 {
+		return "当前服务器已配置的任意域名"
+	}
+	// Prefer displaying wildcard roots cleanly when both root and *.root exist.
+	wildcards := map[string]bool{}
+	for _, p := range patterns {
+		if strings.HasPrefix(p, "*.") {
+			wildcards[strings.TrimPrefix(p, "*.")] = true
+		}
+	}
+	var display []string
+	seen := map[string]bool{}
+	for _, p := range patterns {
+		if !strings.HasPrefix(p, "*.") && wildcards[p] {
+			continue
+		}
+		if !seen[p] {
+			seen[p] = true
+			display = append(display, p)
+		}
+	}
+	sort.Strings(display)
+	return strings.Join(display, "、")
+}
+
+// ---------- Dynamic Cloudflare Credential & Zone Discovery ----------
+
+type cloudflareAccount struct {
+	Name    string
+	Token   string
+	Email   string
+	APIKey  string
+	IniPath string
+}
+
+type cloudflareZoneEntry struct {
+	Name    string
+	ID      string
+	Account cloudflareAccount
+}
+
 type cloudflareAPIError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
@@ -234,24 +552,100 @@ type cloudflareDNSRecord struct {
 	Proxied bool   `json:"proxied"`
 }
 
-func cloudflareAPIKey(prefix string) string {
-	if token := strings.TrimSpace(os.Getenv(prefix + "API_TOKEN")); token != "" {
-		return token
+func parseCloudflareIni(path string) (cloudflareAccount, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return cloudflareAccount{}, false
 	}
-	return strings.TrimSpace(os.Getenv(prefix + "API_KEY"))
+	acc := cloudflareAccount{Name: filepath.Base(path), IniPath: path}
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		eq := strings.IndexByte(line, '=')
+		if eq < 0 {
+			continue
+		}
+		k := strings.ToLower(strings.TrimSpace(line[:eq]))
+		v := strings.Trim(strings.TrimSpace(line[eq+1:]), `"'`)
+		switch k {
+		case "dns_cloudflare_api_token":
+			acc.Token = v
+		case "dns_cloudflare_email":
+			acc.Email = v
+		case "dns_cloudflare_api_key":
+			acc.APIKey = v
+		}
+	}
+	if acc.Token == "" && (acc.Email == "" || acc.APIKey == "") {
+		return cloudflareAccount{}, false
+	}
+	return acc, true
 }
 
-func cloudflareRequest(zoneName, method, path string, payload any) (json.RawMessage, error) {
-	prefix := "SHW_CF_"
-	if zoneName == de5CloudflareZone {
-		prefix = "SHW_DE5_CF_"
-	} else if zoneName != cloudflareZoneName {
-		return nil, fmt.Errorf("未配置 Cloudflare zone：%s", zoneName)
+func discoverCloudflareAccounts() []cloudflareAccount {
+	var accounts []cloudflareAccount
+	seen := map[string]bool{}
+	add := func(acc cloudflareAccount) {
+		sig := acc.Token + "|" + acc.Email + "|" + acc.APIKey
+		if sig == "||" || seen[sig] {
+			return
+		}
+		seen[sig] = true
+		accounts = append(accounts, acc)
 	}
-	key := cloudflareAPIKey(prefix)
-	if key == "" {
-		return nil, fmt.Errorf("未配置 Cloudflare API 凭据：%s", zoneName)
+
+	// 1. Discover certbot-dns-cloudflare ini files in npsSecretsDir (e.g. /root/.secrets/cloudflare*.ini).
+	if npsSecretsDir != "" {
+		if matches, err := filepath.Glob(filepath.Join(npsSecretsDir, "cloudflare*.ini")); err == nil {
+			sort.Strings(matches)
+			for _, p := range matches {
+				if acc, ok := parseCloudflareIni(p); ok {
+					add(acc)
+				}
+			}
+		}
 	}
+
+	// 2. Discover any *_CF_API_TOKEN or *_CF_API_KEY + *_CF_API_EMAIL pairs from environment.
+	prefixes := map[string]bool{}
+	for _, kv := range os.Environ() {
+		eq := strings.IndexByte(kv, '=')
+		if eq <= 0 {
+			continue
+		}
+		k := kv[:eq]
+		for _, suffix := range []string{"API_TOKEN", "API_KEY", "API_EMAIL"} {
+			if strings.HasSuffix(k, "_CF_"+suffix) {
+				prefixes[strings.TrimSuffix(k, suffix)] = true
+			}
+		}
+	}
+	sortedPrefixes := make([]string, 0, len(prefixes))
+	for p := range prefixes {
+		sortedPrefixes = append(sortedPrefixes, p)
+	}
+	sort.Strings(sortedPrefixes)
+	for _, prefix := range sortedPrefixes {
+		token := strings.TrimSpace(os.Getenv(prefix + "API_TOKEN"))
+		key := strings.TrimSpace(os.Getenv(prefix + "API_KEY"))
+		email := strings.TrimSpace(os.Getenv(prefix + "API_EMAIL"))
+		authMode := strings.ToLower(strings.TrimSpace(os.Getenv(prefix + "AUTH_MODE")))
+		if token != "" && (authMode == "" || authMode == "token" || authMode == "bearer") {
+			add(cloudflareAccount{Name: prefix, Token: token})
+		} else if email != "" && key != "" {
+			add(cloudflareAccount{Name: prefix, Email: email, APIKey: key})
+		} else if key != "" && (authMode == "bearer" || authMode == "token") {
+			add(cloudflareAccount{Name: prefix, Token: key})
+		}
+	}
+
+	return accounts
+}
+
+func cloudflareAccountRequest(acc cloudflareAccount, method, path string, payload any) (json.RawMessage, error) {
 	var body io.Reader
 	if payload != nil {
 		encoded, err := json.Marshal(payload)
@@ -270,16 +664,13 @@ func cloudflareRequest(zoneName, method, path string, payload any) (json.RawMess
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	authMode := strings.ToLower(strings.TrimSpace(os.Getenv(prefix + "AUTH_MODE")))
-	if authMode == "bearer" || (authMode == "" && strings.HasPrefix(key, "cfk_") && strings.TrimSpace(os.Getenv(prefix+"API_EMAIL")) == "") {
-		req.Header.Set("Authorization", "Bearer "+key)
+	if acc.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+acc.Token)
+	} else if acc.Email != "" && acc.APIKey != "" {
+		req.Header.Set("X-Auth-Email", acc.Email)
+		req.Header.Set("X-Auth-Key", acc.APIKey)
 	} else {
-		email := strings.TrimSpace(os.Getenv(prefix + "API_EMAIL"))
-		if email == "" {
-			return nil, fmt.Errorf("未配置 Cloudflare API 邮箱")
-		}
-		req.Header.Set("X-Auth-Email", email)
-		req.Header.Set("X-Auth-Key", key)
+		return nil, fmt.Errorf("Cloudflare 凭据不完整：%s", acc.Name)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -307,31 +698,74 @@ func cloudflareRequest(zoneName, method, path string, payload any) (json.RawMess
 	return envelope.Result, nil
 }
 
-func cloudflareZoneID(zoneName string) (string, error) {
-	result, err := cloudflareRequest(zoneName, http.MethodGet,
-		"/zones?name="+url.QueryEscape(zoneName)+"&status=active&per_page=1", nil)
-	if err != nil {
-		return "", err
+func discoverCloudflareZones(accounts []cloudflareAccount) ([]cloudflareZoneEntry, error) {
+	var zones []cloudflareZoneEntry
+	seen := map[string]bool{}
+	var lastErr error
+	for _, acc := range accounts {
+		for page := 1; page <= 10; page++ {
+			result, err := cloudflareAccountRequest(acc, http.MethodGet,
+				fmt.Sprintf("/zones?status=active&per_page=50&page=%d", page), nil)
+			if err != nil {
+				lastErr = err
+				break
+			}
+			var batch []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			}
+			if err := json.Unmarshal(result, &batch); err != nil {
+				lastErr = fmt.Errorf("Cloudflare zone 响应格式错误")
+				break
+			}
+			for _, z := range batch {
+				name := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(z.Name), "."))
+				if name == "" || z.ID == "" || seen[name] {
+					continue
+				}
+				seen[name] = true
+				zones = append(zones, cloudflareZoneEntry{Name: name, ID: z.ID, Account: acc})
+			}
+			if len(batch) < 50 {
+				break
+			}
+		}
 	}
-	var zones []struct {
-		ID string `json:"id"`
+	if len(zones) == 0 && lastErr != nil {
+		return nil, lastErr
 	}
-	if err := json.Unmarshal(result, &zones); err != nil {
-		return "", fmt.Errorf("Cloudflare zone 响应格式错误")
+	sort.Slice(zones, func(i, j int) bool { return len(zones[i].Name) > len(zones[j].Name) })
+	return zones, nil
+}
+
+func matchCloudflareZone(zones []cloudflareZoneEntry, host string) (cloudflareZoneEntry, bool) {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	var best cloudflareZoneEntry
+	found := false
+	for _, z := range zones {
+		if host == z.Name || strings.HasSuffix(host, "."+z.Name) {
+			if !found || len(z.Name) > len(best.Name) {
+				best = z
+				found = true
+			}
+		}
 	}
-	if len(zones) == 0 || zones[0].ID == "" {
-		return "", fmt.Errorf("找不到 Cloudflare zone：%s", zoneName)
-	}
-	return zones[0].ID, nil
+	return best, found
 }
 
 func npsPublicAddresses() (string, string, error) {
-	if len(cfg.Nodes) == 0 {
-		return "", "", fmt.Errorf("代理节点未配置公网 IPv4")
+	ipv4 := ""
+	if len(cfg.Nodes) > 0 {
+		ipv4 = strings.TrimSpace(cfg.Nodes[0].Host)
 	}
-	ipv4 := strings.TrimSpace(cfg.Nodes[0].Host)
+	if ipv4 == "" {
+		ipv4 = strings.TrimSpace(cfg.PublicIPv4)
+	}
+	if ipv4 == "" {
+		return "", "", fmt.Errorf("未配置公网 IPv4（Nodes[0].Host / public_ipv4）")
+	}
 	if net.ParseIP(ipv4) == nil || strings.Contains(ipv4, ":") {
-		return "", "", fmt.Errorf("代理节点公网 IPv4 无效：%s", ipv4)
+		return "", "", fmt.Errorf("公网 IPv4 无效：%s", ipv4)
 	}
 	ipv6 := strings.Trim(strings.TrimSpace(cfg.PublicIPv6), "[]")
 	if ipv6 != "" && (net.ParseIP(ipv6) == nil || !strings.Contains(ipv6, ":")) {
@@ -340,19 +774,17 @@ func npsPublicAddresses() (string, string, error) {
 	return ipv4, ipv6, nil
 }
 
-func npsCloudflareZone(host string) (string, error) {
-	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-	for _, zoneName := range []string{cloudflareZoneName, de5CloudflareZone} {
-		if host == zoneName || strings.HasSuffix(host, "."+zoneName) {
-			return zoneName, nil
-		}
+func wildcardParentHost(host string) string {
+	dot := strings.IndexByte(host, '.')
+	if dot <= 0 || dot >= len(host)-1 {
+		return ""
 	}
-	return "", fmt.Errorf("域名必须位于 %s 或 %s：%s", de5CloudflareZone, cloudflareZoneName, host)
+	return "*." + host[dot+1:]
 }
 
-func ensureCloudflareRecord(zoneName, zoneID, host, recordType, content string) error {
-	result, err := cloudflareRequest(zoneName, http.MethodGet,
-		"/zones/"+url.PathEscape(zoneID)+"/dns_records?type="+url.QueryEscape(recordType)+
+func ensureCloudflareRecord(zone cloudflareZoneEntry, host, recordType, content string) error {
+	result, err := cloudflareAccountRequest(zone.Account, http.MethodGet,
+		"/zones/"+url.PathEscape(zone.ID)+"/dns_records?type="+url.QueryEscape(recordType)+
 			"&name="+url.QueryEscape(host)+"&per_page=100", nil)
 	if err != nil {
 		return err
@@ -373,68 +805,89 @@ func ensureCloudflareRecord(zoneName, zoneID, host, recordType, content string) 
 		if record.Content == content && !record.Proxied {
 			return nil
 		}
-		_, err = cloudflareRequest(zoneName, http.MethodPut,
-			"/zones/"+url.PathEscape(zoneID)+"/dns_records/"+url.PathEscape(record.ID), payload)
+		_, err = cloudflareAccountRequest(zone.Account, http.MethodPut,
+			"/zones/"+url.PathEscape(zone.ID)+"/dns_records/"+url.PathEscape(record.ID), payload)
 		return err
 	}
-	_, err = cloudflareRequest(zoneName, http.MethodPost,
-		"/zones/"+url.PathEscape(zoneID)+"/dns_records", payload)
+	// If no exact record exists, check whether a direct wildcard record (*.parent) already covers this host.
+	if wc := wildcardParentHost(host); wc != "" {
+		wcResult, werr := cloudflareAccountRequest(zone.Account, http.MethodGet,
+			"/zones/"+url.PathEscape(zone.ID)+"/dns_records?type="+url.QueryEscape(recordType)+
+				"&name="+url.QueryEscape(wc)+"&per_page=10", nil)
+		if werr == nil {
+			var wcRecords []cloudflareDNSRecord
+			if json.Unmarshal(wcResult, &wcRecords) == nil {
+				for _, r := range wcRecords {
+					if r.Content == content && !r.Proxied {
+						return nil
+					}
+				}
+			}
+		}
+	}
+	_, err = cloudflareAccountRequest(zone.Account, http.MethodPost,
+		"/zones/"+url.PathEscape(zone.ID)+"/dns_records", payload)
 	return err
 }
 
-func syncNPSCloudflareDNS(hosts []string) error {
+func syncNPSCloudflareDNS(hosts []string) ([]cloudflareZoneEntry, error) {
 	ipv4, ipv6, err := npsPublicAddresses()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	zoneIDs := map[string]string{}
+	accounts := discoverCloudflareAccounts()
+	var zones []cloudflareZoneEntry
+	if len(accounts) > 0 {
+		zones, err = discoverCloudflareZones(accounts)
+		if err != nil {
+			return nil, fmt.Errorf("读取 Cloudflare 域名列表失败：%w", err)
+		}
+	}
+	nginxPatterns := discoverNginxProxyDomains("proxy_pass http://" + npsLocalEndpoints().HTTPProxyAddr)
 	seen := map[string]bool{}
 	for _, host := range hosts {
 		host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
 		if host == "" || seen[host] {
 			continue
 		}
-		zoneName, err := npsCloudflareZone(host)
-		if err != nil {
-			return err
-		}
-		zoneID := zoneIDs[zoneName]
-		if zoneID == "" {
-			zoneID, err = cloudflareZoneID(zoneName)
-			if err != nil {
-				return err
-			}
-			zoneIDs[zoneName] = zoneID
-		}
 		seen[host] = true
-		if err := ensureCloudflareRecord(zoneName, zoneID, host, "A", ipv4); err != nil {
-			return fmt.Errorf("同步 Cloudflare A 记录失败（%s）：%w", host, err)
+		zone, ok := matchCloudflareZone(zones, host)
+		if !ok {
+			if nginxPatternsCover(nginxPatterns, host) {
+				// Domain is already routed in Nginx (e.g., DNS managed outside Cloudflare); skip CF DNS mutation.
+				continue
+			}
+			return nil, fmt.Errorf("未在已配置的 Cloudflare 账号或 Nginx 规则中找到域名归属：%s（当前 Nginx 已配置：%s）",
+				host, npsAllowedDomainSummary())
+		}
+		if err := ensureCloudflareRecord(zone, host, "A", ipv4); err != nil {
+			return nil, fmt.Errorf("同步 Cloudflare A 记录失败（%s）：%w", host, err)
 		}
 		if ipv6 != "" {
-			if err := ensureCloudflareRecord(zoneName, zoneID, host, "AAAA", ipv6); err != nil {
-				return fmt.Errorf("同步 Cloudflare AAAA 记录失败（%s）：%w", host, err)
+			if err := ensureCloudflareRecord(zone, host, "AAAA", ipv6); err != nil {
+				return nil, fmt.Errorf("同步 Cloudflare AAAA 记录失败（%s）：%w", host, err)
 			}
 		}
 	}
-	return nil
+	return zones, nil
 }
 
-func removeNPSCloudflareDNS(hosts []string) error {
+func removeNPSCloudflareDNS(zones []cloudflareZoneEntry, hosts []string) error {
+	if len(hosts) == 0 || len(zones) == 0 {
+		return nil
+	}
 	ipv4, ipv6, err := npsPublicAddresses()
 	if err != nil {
 		return err
 	}
 	for _, host := range hosts {
-		zoneName, err := npsCloudflareZone(host)
-		if err != nil {
-			return err
+		host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+		zone, ok := matchCloudflareZone(zones, host)
+		if !ok {
+			continue
 		}
-		zoneID, err := cloudflareZoneID(zoneName)
-		if err != nil {
-			return err
-		}
-		result, err := cloudflareRequest(zoneName, http.MethodGet,
-			"/zones/"+url.PathEscape(zoneID)+"/dns_records?name="+url.QueryEscape(host), nil)
+		result, err := cloudflareAccountRequest(zone.Account, http.MethodGet,
+			"/zones/"+url.PathEscape(zone.ID)+"/dns_records?name="+url.QueryEscape(host), nil)
 		if err != nil {
 			return err
 		}
@@ -443,12 +896,15 @@ func removeNPSCloudflareDNS(hosts []string) error {
 			return err
 		}
 		for _, record := range records {
-			// Only retire this VPS's address records, never unrelated DNS data.
+			// Only retire exact address records pointing to this VPS, never wildcard or unrelated records.
+			if strings.HasPrefix(record.Name, "*.") {
+				continue
+			}
 			owned := !record.Proxied && ((record.Type == "A" && record.Content == ipv4) ||
 				(record.Type == "AAAA" && record.Content == ipv6))
 			if owned {
-				if _, err := cloudflareRequest(zoneName, http.MethodDelete,
-					"/zones/"+url.PathEscape(zoneID)+"/dns_records/"+url.PathEscape(record.ID), nil); err != nil {
+				if _, err := cloudflareAccountRequest(zone.Account, http.MethodDelete,
+					"/zones/"+url.PathEscape(zone.ID)+"/dns_records/"+url.PathEscape(record.ID), nil); err != nil {
 					return err
 				}
 			}
@@ -457,17 +913,7 @@ func removeNPSCloudflareDNS(hosts []string) error {
 	return nil
 }
 
-func certificateSANs() (map[string]bool, error) {
-	out, err := exec.Command("openssl", "x509", "-in", npsCertificatePath,
-		"-noout", "-ext", "subjectAltName").CombinedOutput()
-	if err != nil {
-		if os.IsNotExist(err) {
-			return map[string]bool{}, nil
-		}
-		return nil, fmt.Errorf("读取 HTTPS 证书失败：%s", strings.TrimSpace(string(out)))
-	}
-	return parseCertificateSANs(string(out)), nil
-}
+// ---------- Dynamic Certificate Discovery Across All Live Certs ----------
 
 func parseCertificateSANs(text string) map[string]bool {
 	names := map[string]bool{}
@@ -481,6 +927,34 @@ func parseCertificateSANs(text string) map[string]bool {
 		}
 	}
 	return names
+}
+
+func allCertificateSANs() (map[string]bool, error) {
+	all := map[string]bool{}
+	entries, err := os.ReadDir(npsCertsLiveDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return all, nil
+		}
+		return nil, fmt.Errorf("读取证书目录失败：%w", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		certFile := filepath.Join(npsCertsLiveDir, entry.Name(), "fullchain.pem")
+		if _, serr := os.Stat(certFile); serr != nil {
+			continue
+		}
+		out, cerr := exec.Command("openssl", "x509", "-in", certFile, "-noout", "-ext", "subjectAltName").CombinedOutput()
+		if cerr != nil {
+			continue
+		}
+		for name := range parseCertificateSANs(string(out)) {
+			all[name] = true
+		}
+	}
+	return all, nil
 }
 
 func certificateCovers(sans map[string]bool, host string) bool {
@@ -501,154 +975,75 @@ func certificateCovers(sans map[string]bool, host string) bool {
 	return false
 }
 
-func npsCertificateDomains(current map[string]bool, hosts []string) ([]string, bool) {
-	desired := map[string]bool{
-		"example.com": true, "*.example.com": true,
-		"example.net": true, "*.example.net": true,
-		panelAliasHost: true,
+func ensureNPSCertificate(zones []cloudflareZoneEntry, hosts []string) error {
+	sans, err := allCertificateSANs()
+	if err != nil {
+		return err
 	}
+	var missing []string
 	for _, host := range hosts {
 		host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-		if !certificateCovers(desired, host) {
-			desired[host] = true
+		if host != "" && !certificateCovers(sans, host) {
+			missing = append(missing, host)
 		}
 	}
-	changed := false
-	for host := range desired {
-		if !current[host] {
-			changed = true
-			break
-		}
-	}
-	domains := make([]string, 0, len(desired))
-	for host := range desired {
-		domains = append(domains, host)
-	}
-	sort.Strings(domains)
-	return domains, changed
-}
-
-func ensureNPSCertificate(hosts []string) error {
-	current, err := certificateSANs()
-	if err != nil {
-		return err
-	}
-	domains, changed := npsCertificateDomains(current, hosts)
-	if !changed {
+	if len(missing) == 0 {
 		return nil
 	}
-	args := []string{
-		"certbot", "certonly", "--manual", "--cert-name", "shw-vpn",
-		"--manual-auth-hook", npsCertificateHook + " auth",
-		"--manual-cleanup-hook", npsCertificateHook + " cleanup",
-		"--manual-public-ip-logging-ok", "--preferred-challenges", "dns",
-		"--force-renewal", "--non-interactive", "--agree-tos",
-		"--reuse-key", "--key-type", "ecdsa",
+	// Group uncovered hosts by Cloudflare zone so we can issue a wildcard cert dynamically if an ini credential exists.
+	zoneNeed := map[string]cloudflareZoneEntry{}
+	var unresolvable []string
+	for _, host := range missing {
+		z, ok := matchCloudflareZone(zones, host)
+		if !ok || z.Account.IniPath == "" {
+			unresolvable = append(unresolvable, host)
+			continue
+		}
+		zoneNeed[z.Name] = z
 	}
-	for _, domain := range domains {
-		args = append(args, "-d", domain)
+	if len(unresolvable) > 0 {
+		return fmt.Errorf("以下域名缺少匹配的 HTTPS 证书，且未找到对应的 Cloudflare 凭据文件：%s", strings.Join(unresolvable, ", "))
 	}
-	err = npsCommandTimeout(8*time.Minute, args...)
-	if err != nil {
-		return fmt.Errorf("自动签发 HTTPS 证书失败：%w", err)
-	}
-	updated, err := certificateSANs()
-	if err != nil {
-		return err
-	}
-	for _, domain := range domains {
-		if !certificateCovers(updated, domain) {
-			return fmt.Errorf("证书签发成功但 SAN 缺少：%s", domain)
+	for _, z := range zoneNeed {
+		certName := strings.Split(z.Name, ".")[0] + "-hz"
+		args := []string{
+			"certbot", "certonly", "--dns-cloudflare",
+			"--dns-cloudflare-credentials", z.Account.IniPath,
+			"--cert-name", certName,
+			"--non-interactive", "--agree-tos",
+			"--reuse-key", "--key-type", "ecdsa",
+			"-d", z.Name, "-d", "*." + z.Name,
+		}
+		if err := npsCommandTimeout(8*time.Minute, args...); err != nil {
+			return fmt.Errorf("自动签发 %s HTTPS 证书失败：%w", z.Name, err)
 		}
 	}
 	return npsCommand("systemctl", "reload", "nginx")
 }
 
-func npsNginxServerNameLineAtMarker(text string, hosts []string, marker string) (string, error) {
-	markerAt := strings.Index(text, marker)
-	if markerAt < 0 {
-		return "", fmt.Errorf("Nginx server block not found: %s", marker)
-	}
-	serverStart := strings.LastIndex(text[:markerAt], "server {")
-	if serverStart < 0 {
-		return "", fmt.Errorf("Nginx server start not found: %s", marker)
-	}
-	blockEndRelative := strings.Index(text[markerAt:], "\n}\n")
-	if blockEndRelative < 0 {
-		return "", fmt.Errorf("Nginx server end not found: %s", marker)
-	}
-	blockEnd := markerAt + blockEndRelative + len("\n}\n")
-	block := text[serverStart:blockEnd]
-	lineAt := strings.Index(block, "server_name ")
-	if lineAt < 0 {
-		return "", fmt.Errorf("Nginx server_name not found: %s", marker)
-	}
-	lineEndRelative := strings.Index(block[lineAt:], ";")
-	if lineEndRelative < 0 {
-		return "", fmt.Errorf("Nginx server_name terminator not found: %s", marker)
-	}
-	lineEnd := lineAt + lineEndRelative + 1
-	replacement := "server_name " + strings.Join(hosts, " ") + ";"
-	block = block[:lineAt] + replacement + block[lineEnd:]
-	return text[:serverStart] + block + text[blockEnd:], nil
-}
-
-func npsNginxConfig(current string, hosts []string) (string, error) {
-	sort.Strings(hosts)
-	panelHosts := []string{"example.com", "home.example.com", "vps-sub.example.com", "vpn.example.net", panelAliasHost}
-	npsHosts := []string{"nps.example.net", "nps.example.com"}
-	redirectHosts := append(append(append([]string{}, panelHosts...), npsHosts...), hosts...)
-	sort.Strings(redirectHosts)
-	updated, err := npsNginxServerNameLineAtMarker(current, redirectHosts, "return 301 https://$host$request_uri;")
-	if err != nil {
-		return "", err
-	}
-	updated, err = npsNginxServerNameLineAtMarker(updated, panelHosts, "proxy_pass http://127.0.0.1:9506;")
-	if err != nil {
-		return "", err
-	}
-	updated, err = npsNginxServerNameLineAtMarker(updated, npsHosts, "proxy_pass http://127.0.0.1:9402;")
-	if err != nil {
-		return "", err
-	}
-	return npsNginxServerNameLineAtMarker(updated, hosts, "proxy_pass http://127.0.0.1:9403;")
-}
+// ---------- Non-Destructive Dynamic Nginx Verification ----------
 
 func syncNPSNginx(hosts []string) error {
-	current, err := os.ReadFile(npsNginxSitePath)
-	if err != nil {
-		return err
+	httpAddr := npsLocalEndpoints().HTTPProxyAddr
+	patterns := discoverNginxProxyDomains("proxy_pass http://" + httpAddr)
+	if len(patterns) == 0 {
+		return fmt.Errorf("未在 Nginx 中找到转发至 %s 的站点配置", httpAddr)
 	}
-	updated, err := npsNginxConfig(string(current), hosts)
-	if err != nil {
-		return err
+	var uncovered []string
+	for _, host := range hosts {
+		host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+		if host != "" && !nginxPatternsCover(patterns, host) {
+			uncovered = append(uncovered, host)
+		}
 	}
-	if updated == string(current) {
-		return nil
-	}
-	backup := fmt.Sprintf("%s.bak-vpn-panel-%d", npsNginxSitePath, time.Now().UnixNano())
-	if err := os.WriteFile(backup, current, 0o600); err != nil {
-		return err
-	}
-	tmp := npsNginxSitePath + ".tmp"
-	if err := os.WriteFile(tmp, []byte(updated), 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, npsNginxSitePath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := npsCommand("nginx", "-t"); err != nil {
-		_ = os.WriteFile(npsNginxSitePath, current, 0o600)
-		return err
-	}
-	if err := npsCommand("systemctl", "reload", "nginx"); err != nil {
-		_ = os.WriteFile(npsNginxSitePath, current, 0o600)
-		_ = npsCommand("systemctl", "reload", "nginx")
-		return err
+	if len(uncovered) > 0 {
+		return fmt.Errorf("以下域名尚未在 Nginx (%s) 分流规则中配置：%s（当前已配置：%s）",
+			httpAddr, strings.Join(uncovered, ", "), npsAllowedDomainSummary())
 	}
 	return nil
 }
+
+// ---------- NAS Service Index Reconciliation ----------
 
 func nasTunnelServiceKey(tunnel npsTunnelView) string {
 	return strings.ToLower(tunnel.Scheme) + "|" + strings.TrimSpace(tunnel.Target) + "|" + tunnel.Location
@@ -684,7 +1079,7 @@ func reconcileNASServices(services []nasService, tunnels, previous []npsTunnelVi
 			if matched[tunnelHost] && service.ManagedBy == "nps" {
 				continue
 			}
-			service.URL = "https://" + tunnel.Host
+			service.URL = publicHTTPSURL(tunnel.Host)
 			service.On = tunnel.Enabled
 			if strings.TrimSpace(service.Name) == "" {
 				service.Name = tunnel.Remark
@@ -706,7 +1101,7 @@ func reconcileNASServices(services []nasService, tunnels, previous []npsTunnelVi
 			continue
 		}
 		updatedServices = append(updatedServices, nasService{
-			Name: tunnel.Remark, URL: "https://" + tunnel.Host,
+			Name: tunnel.Remark, URL: publicHTTPSURL(tunnel.Host),
 			Desc: "NPS 隧道 → " + tunnel.Target, On: tunnel.Enabled, ManagedBy: "nps",
 		})
 		matchedServices[key] = true
@@ -719,18 +1114,15 @@ func syncNASIndexHosts(tunnels, previous []npsTunnelView) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	var payload struct {
-		Services []nasService `json:"services"`
+	existingServices, err := decodeNasServicesJSON(body)
+	if err != nil {
+		return err
 	}
-	if len(body) > 0 {
-		if err := json.Unmarshal(body, &payload); err != nil {
-			return err
-		}
-	}
-	updatedServices := reconcileNASServices(payload.Services, tunnels, previous)
-	before, _ := json.Marshal(payload.Services)
+	updatedServices := reconcileNASServices(existingServices, tunnels, previous)
+	before, _ := json.Marshal(existingServices)
 	after, _ := json.Marshal(updatedServices)
-	if bytes.Equal(before, after) {
+	trimmed := bytes.TrimSpace(body)
+	if bytes.Equal(before, after) && (len(trimmed) == 0 || trimmed[0] == '{') {
 		return nil
 	}
 	if len(body) > 0 {
@@ -755,6 +1147,219 @@ func syncNASIndexHosts(tunnels, previous []npsTunnelView) error {
 	}
 	invalidateNASConnectionCache()
 	return nil
+}
+
+// ---------- Zero-Downtime Live NPS Web API Sync ----------
+
+type npsWebConfig struct {
+	BaseURL  string
+	Username string
+	Password string
+}
+
+func loadNPSWebConfig() (npsWebConfig, error) {
+	raw, err := os.ReadFile(npsConfPath)
+	if err != nil {
+		return npsWebConfig{}, err
+	}
+	vals := map[string]string{}
+	scanner := bufio.NewScanner(bytes.NewReader(raw))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			continue
+		}
+		vals[strings.ToLower(strings.TrimSpace(line[:eq]))] = strings.TrimSpace(line[eq+1:])
+	}
+	ip := vals["web_ip"]
+	if ip == "" || ip == "0.0.0.0" || ip == "::" {
+		ip = "127.0.0.1"
+	}
+	port := vals["web_port"]
+	if port == "" {
+		return npsWebConfig{}, fmt.Errorf("nps.conf missing web_port")
+	}
+	baseURL := "http://" + net.JoinHostPort(ip, port)
+	if base := strings.TrimRight(vals["web_base_url"], "/"); base != "" {
+		baseURL += base
+	}
+	return npsWebConfig{
+		BaseURL:  baseURL,
+		Username: vals["web_username"],
+		Password: vals["web_password"],
+	}, nil
+}
+
+func npsWebPost(client *http.Client, endpoint string, form url.Values) (map[string]any, error) {
+	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("NPS API HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var res map[string]any
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, fmt.Errorf("NPS API invalid JSON: %w", err)
+	}
+	return res, nil
+}
+
+func syncNPSHostsLive(tunnels []npsTunnelView, existingDocs []map[string]any) ([]npsTunnelView, error) {
+	wcfg, err := loadNPSWebConfig()
+	if err != nil {
+		return nil, err
+	}
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Timeout: 10 * time.Second, Jar: jar}
+	loginRes, err := npsWebPost(client, wcfg.BaseURL+"/login/verify", url.Values{
+		"username": {wcfg.Username},
+		"password": {wcfg.Password},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if npsNumber(loginRes["status"]) != 1 {
+		return nil, fmt.Errorf("NPS API login failed: %v", loginRes["msg"])
+	}
+
+	defaultClientID := 0
+	existingByID := map[int]map[string]any{}
+	for _, doc := range existingDocs {
+		id := npsNumber(doc["Id"])
+		existingByID[id] = doc
+		if defaultClientID == 0 {
+			if c, ok := doc["Client"].(map[string]any); ok {
+				defaultClientID = npsNumber(c["Id"])
+			}
+		}
+	}
+	if defaultClientID == 0 {
+		return nil, fmt.Errorf("未找到可用 NPS 客户端 ID")
+	}
+
+	desiredIDs := map[int]bool{}
+	for _, t := range tunnels {
+		if t.ID > 0 {
+			desiredIDs[t.ID] = true
+		}
+	}
+
+	// 1. Delete removed hosts first so renamed/reassigned hosts never collide.
+	for id := range existingByID {
+		if !desiredIDs[id] {
+			res, err := npsWebPost(client, wcfg.BaseURL+"/index/delhost", url.Values{
+				"id": {strconv.Itoa(id)},
+			})
+			if err != nil || npsNumber(res["status"]) != 1 {
+				return nil, fmt.Errorf("删除旧隧道 %d 失败：%v %v", id, err, res["msg"])
+			}
+		}
+	}
+
+	// 2. Edit modified hosts or add new hosts without restarting NPS.
+	for _, t := range tunnels {
+		oldDoc, existed := existingByID[t.ID]
+		if !existed {
+			res, err := npsWebPost(client, wcfg.BaseURL+"/index/addhost", url.Values{
+				"client_id":  {strconv.Itoa(defaultClientID)},
+				"remark":     {t.Remark},
+				"host":       {t.Host},
+				"scheme":     {t.Scheme},
+				"location":   {t.Location},
+				"target":     {t.Target},
+				"header":     {""},
+				"hostchange": {""},
+			})
+			if err != nil || npsNumber(res["status"]) != 1 {
+				return nil, fmt.Errorf("新增隧道 %s 失败：%v %v", t.Host, err, res["msg"])
+			}
+			continue
+		}
+		clientID := defaultClientID
+		if c, ok := oldDoc["Client"].(map[string]any); ok && npsNumber(c["Id"]) > 0 {
+			clientID = npsNumber(c["Id"])
+		}
+		changed := npsString(oldDoc["Host"]) != t.Host ||
+			npsString(oldDoc["Remark"]) != t.Remark ||
+			npsString(oldDoc["Scheme"]) != t.Scheme ||
+			npsString(oldDoc["Location"]) != t.Location ||
+			npsTarget(oldDoc) != t.Target
+		if changed {
+			res, err := npsWebPost(client, wcfg.BaseURL+"/index/edithost", url.Values{
+				"id":         {strconv.Itoa(t.ID)},
+				"client_id":  {strconv.Itoa(clientID)},
+				"remark":     {t.Remark},
+				"host":       {t.Host},
+				"scheme":     {t.Scheme},
+				"location":   {t.Location},
+				"target":     {t.Target},
+				"header":     {npsString(oldDoc["HeaderChange"])},
+				"hostchange": {npsString(oldDoc["HostChange"])},
+			})
+			if err != nil || npsNumber(res["status"]) != 1 {
+				return nil, fmt.Errorf("更新隧道 %s 失败：%v %v", t.Host, err, res["msg"])
+			}
+		}
+		wasEnabled := !npsBool(oldDoc["IsClose"])
+		if wasEnabled != t.Enabled {
+			ep := "/index/hoststart"
+			if !t.Enabled {
+				ep = "/index/hoststop"
+			}
+			res, err := npsWebPost(client, wcfg.BaseURL+ep, url.Values{
+				"id": {strconv.Itoa(t.ID)},
+			})
+			if err != nil || npsNumber(res["status"]) != 1 {
+				return nil, fmt.Errorf("切换隧道状态 %s 失败：%v %v", t.Host, err, res["msg"])
+			}
+		}
+	}
+
+	// If any newly added tunnel was created with Enabled=false, stop it via live list.
+	listRes, err := npsWebPost(client, wcfg.BaseURL+"/index/hostlist", url.Values{
+		"offset": {"0"},
+		"limit":  {"1000"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	rawRows, _ := json.Marshal(listRes["rows"])
+	var liveDocs []map[string]any
+	if err := json.Unmarshal(rawRows, &liveDocs); err != nil {
+		return nil, err
+	}
+	disabledNew := map[string]bool{}
+	for _, t := range tunnels {
+		if _, existed := existingByID[t.ID]; !existed && !t.Enabled {
+			disabledNew[strings.ToLower(t.Host)] = true
+		}
+	}
+	if len(disabledNew) > 0 {
+		for _, doc := range liveDocs {
+			h := strings.ToLower(npsString(doc["Host"]))
+			if disabledNew[h] && !npsBool(doc["IsClose"]) {
+				id := npsNumber(doc["Id"])
+				_, _ = npsWebPost(client, wcfg.BaseURL+"/index/hoststop", url.Values{"id": {strconv.Itoa(id)}})
+				doc["IsClose"] = true
+			}
+		}
+	}
+	return npsTunnelViewsWithProbe(liveDocs), nil
 }
 
 func saveNPSTunnels(tunnels []npsTunnelView) ([]npsTunnelView, error) {
@@ -837,7 +1442,8 @@ func saveNPSTunnels(tunnels []npsTunnelView) ([]npsTunnelView, error) {
 	if err := os.WriteFile(backup, original, 0o600); err != nil {
 		return nil, err
 	}
-	if err := syncNPSCloudflareDNS(activeHosts); err != nil {
+	zones, err := syncNPSCloudflareDNS(activeHosts)
+	if err != nil {
 		return nil, err
 	}
 	removedHosts := []string{}
@@ -847,7 +1453,7 @@ func saveNPSTunnels(tunnels []npsTunnelView) ([]npsTunnelView, error) {
 			removedHosts = append(removedHosts, host)
 		}
 	}
-	if err := ensureNPSCertificate(activeHosts); err != nil {
+	if err := ensureNPSCertificate(zones, activeHosts); err != nil {
 		return nil, err
 	}
 	if err := syncNPSNginx(activeHosts); err != nil {
@@ -856,22 +1462,24 @@ func saveNPSTunnels(tunnels []npsTunnelView) ([]npsTunnelView, error) {
 	if err := syncNASIndexHosts(normalizedTunnels, npsTunnelViews(docs)); err != nil {
 		return nil, err
 	}
-	if err := writeNPSHostDocs(updatedDocs); err != nil {
-		return nil, err
+	views, liveErr := syncNPSHostsLive(normalizedTunnels, docs)
+	if liveErr != nil {
+		// Fallback to disk write + restart only if NPS management API is unavailable.
+		if err := writeNPSHostDocs(updatedDocs); err != nil {
+			return nil, err
+		}
+		if err := npsCommand("systemctl", "restart", "nps"); err != nil {
+			_ = os.WriteFile(npsHostsPath, original, 0o600)
+			_ = npsCommand("systemctl", "restart", "nps")
+			return nil, err
+		}
+		views = npsTunnelViews(updatedDocs)
+		for i := range views {
+			views[i].Online = false
+		}
 	}
-	if err := npsCommand("systemctl", "restart", "nps"); err != nil {
-		_ = os.WriteFile(npsHostsPath, original, 0o600)
-		_ = npsCommand("systemctl", "restart", "nps")
-		return nil, err
-	}
-	if err := removeNPSCloudflareDNS(removedHosts); err != nil {
+	if err := removeNPSCloudflareDNS(zones, removedHosts); err != nil {
 		return nil, fmt.Errorf("隧道已保存，但旧域名 DNS 清理失败：%w", err)
-	}
-	views := npsTunnelViews(updatedDocs)
-	// NPS 重启会使 NPC 进入旧连接超时与重连窗口，不能把重启前
-	// hosts.json 中残留的 IsConnect=true 当成当前在线状态返回。
-	for i := range views {
-		views[i].Online = false
 	}
 	return views, nil
 }
@@ -917,8 +1525,9 @@ func npsTunnelsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"tunnels": npsTunnelViewsWithProbe(docs),
-			"count":   len(docs),
+			"tunnels":    npsTunnelViewsWithProbe(docs),
+			"count":      len(docs),
+			"https_port": publicHTTPSPort(),
 		})
 	case http.MethodPost:
 		// DNS propagation and ACME issuance can exceed the ordinary 60s deadline.
@@ -934,7 +1543,7 @@ func npsTunnelsAPIHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusBadRequest)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"tunnels": tunnels, "count": len(tunnels)})
+		_ = json.NewEncoder(w).Encode(map[string]any{"tunnels": tunnels, "count": len(tunnels), "https_port": publicHTTPSPort()})
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		w.WriteHeader(http.StatusMethodNotAllowed)

@@ -254,4 +254,5 @@ func init() {
 	registerPanelPlugin(aiReachPlugin{})
 	registerPanelPlugin(outboundGuardPlugin{})
 	registerPanelPlugin(shypanelAgentPlugin{})
+	registerPanelPlugin(vpsHubCenterPlugin{})
 }

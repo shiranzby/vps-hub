@@ -72,6 +72,7 @@ type Config struct {
 	PublicListen   string // 额外公网监听，如 0.0.0.0:9506（绕过 CDN 直连）
 	ProxyUsername  string `json:"proxy_username"`
 	ProxyPassword  string `json:"proxy_password"`
+	MixedPort      int    `json:"mixed_port,omitempty"`
 	HTTPSProxyPort int    `json:"https_proxy_port"`
 	// 容器/机器的全球 IPv6 地址（不带方括号），如 "2406:ef80:1:5527::155"。
 	// 本线路到 IPv4 全端口被阻断，订阅卡里的"直连入口"只有填了它才真的可用；
@@ -102,14 +103,18 @@ type Config struct {
 	LatencyWorkerAdminToken string `json:"latency_worker_admin_token"`
 	// NAS 服务索引页的编辑口令（并入的 nasidx 用）。为空则只认登录会话。
 	EditToken string `json:"EditToken"`
+	// 公网 HTTPS 入口端口（留空或 443 时省略端口；如避开 443 可设为高位端口）。
+	HTTPSPort int `json:"https_port,omitempty"`
 	// 通用脱敏部署字段（由 vps-hub /etc/subd/config.json 注入）
 	BrandName      string   `json:"brand_name"`
 	ProfileTitle   string   `json:"profile_title"`
+	RegionName     string   `json:"region_name,omitempty"`
 	ProxyGroup             string   `json:"proxy_group"`
 	DirectSubHost          string   `json:"direct_sub_host"`
 	DirectSubBase          string   `json:"direct_sub_base"`
 	DirectOnly             bool     `json:"direct_only"`
 	OutboundGuardStateFile string   `json:"outbound_guard_state_file"`
+	TrafficStateFile       string   `json:"traffic_state_file,omitempty"`
 	PublicIPv4     string   `json:"public_ipv4"`
 	NPSDomain      string   `json:"nps_domain"`
 	NPSBridgePort  int      `json:"nps_bridge_port"`
@@ -164,28 +169,50 @@ func profileTitle() string {
 	return brandName()
 }
 
+func mixedProxyPort() int {
+	if cfg.MixedPort > 0 && cfg.MixedPort <= 65535 {
+		return cfg.MixedPort
+	}
+	return 9504
+}
+
+func subdListenPort() string {
+	if addr := strings.TrimSpace(cfg.PublicListen); addr != "" {
+		if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
+			return port
+		}
+	}
+	return "9506"
+}
+
 func npsDomain() string {
 	if strings.TrimSpace(cfg.NPSDomain) != "" {
 		return strings.TrimSpace(cfg.NPSDomain)
 	}
-	if h := config_host(); h != "" && h != "example.com" {
+	if h := npsPanelHost(); h != "" && h != "localhost" {
+		return h
+	}
+	if h := strings.TrimSpace(cfg.SubscribeHost); h != "" {
 		return "nps." + h
 	}
-	return "nps.example.com"
+	return ""
 }
 
 func npsBridgePort() int {
 	if cfg.NPSBridgePort > 0 {
 		return cfg.NPSBridgePort
 	}
-	return 9502
+	return npsLocalEndpoints().BridgePort
 }
 
 func nasLocalIP() string {
 	if strings.TrimSpace(cfg.NASLocalIP) != "" {
 		return strings.TrimSpace(cfg.NASLocalIP)
 	}
-	return "192.168.1.100"
+	if ip := discoverNPSClientLocalIP(); ip != "" {
+		return ip
+	}
+	return "未连接"
 }
 
 func renderPlaceholders(body string) string {
@@ -222,7 +249,7 @@ func init() {
 //go:embed swiss.css
 var swissCSS string
 
-//go:embed dash.html nps.html speed.html agent.html china-map.svg
+//go:embed dash.html nps.html speed.html agent.html hub.html china-map.svg
 var pageFS embed.FS
 
 //go:embed settings.html
@@ -263,6 +290,14 @@ func agentPageHTML() string {
 	b, err := pageFS.ReadFile("agent.html")
 	if err != nil {
 		return "agent template missing"
+	}
+	return renderPage(string(b))
+}
+
+func hubPageHTML() string {
+	b, err := pageFS.ReadFile("hub.html")
+	if err != nil {
+		return "hub template missing"
 	}
 	return renderPage(string(b))
 }
@@ -323,28 +358,16 @@ func loadConfig(path string) error {
 
 // ---------------------------------------------------------------- traffic
 
-// ReadTraffic returns cumulative interface counters (rx+tx) for eth0.
-// This VPS sees all proxied traffic on eth0, so this is a good upper bound.
+// ReadTraffic returns cumulative interface counters (rx+tx) for the primary
+// egress interface (default route), which carries all proxied traffic.
 func ReadTraffic() int64 {
-	b, err := os.ReadFile("/proc/net/dev")
+	dev, err := os.ReadFile("/proc/net/dev")
 	if err != nil {
 		return 0
 	}
-	total := int64(0)
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "eth0:") {
-			continue
-		}
-		fields := strings.Fields(strings.Replace(line, "eth0:", "", 1))
-		if len(fields) < 9 {
-			continue
-		}
-		rx, _ := strconv.ParseInt(fields[0], 10, 64)
-		tx, _ := strconv.ParseInt(fields[8], 10, 64)
-		total = rx + tx
-	}
-	return total
+	route, _ := os.ReadFile("/proc/net/route")
+	rx, tx, _ := readNetDevBytes(dev, selectPrimaryNetIface(route, dev))
+	return int64(rx + tx)
 }
 
 // counterBaseline lets us report usage since deployment, not since boot forever.
@@ -1934,12 +1957,13 @@ func subURLs() (direct, directV4, host, clash, singbox, v2ray string) {
 		token = cfg.Tokens[0]
 	}
 	q := "/sub?token=" + url.QueryEscape(token)
-	host = "https://" + config_host() + q
+	host = publicHTTPSURL(config_host()) + q
+	lp := subdListenPort()
 	if v6 := strings.Trim(strings.TrimSpace(cfg.PublicIPv6), "[]"); v6 != "" {
-		direct = "http://[" + v6 + "]:9506" + q
-		directV4 = "http://" + primaryHost() + ":9506" + q
+		direct = "http://[" + v6 + "]:" + lp + q
+		directV4 = "http://" + primaryHost() + ":" + lp + q
 	} else {
-		direct = "http://" + primaryHost() + ":9506" + q
+		direct = "http://" + primaryHost() + ":" + lp + q
 	}
 	clash = host + "&target=clash"
 	singbox = host + "&target=singbox"
@@ -2039,17 +2063,19 @@ const subSectionHTML = `
 <div class="subscription-qr"><div class="qr-item"><div class="qr-title">订阅二维码</div><div class="box qrbox" data-url="{{QR_URL}}"></div><div class="cap">扫码导入订阅</div></div></div>{{MANUAL_SUBSCRIPTION}}</div>`
 
 func proxyAccessHTML() string {
-	if strings.TrimSpace(cfg.ProxyUsername) == "" || strings.TrimSpace(cfg.ProxyPassword) == "" {
-		return `<section class="proxy-access"><div class="section-head"><h3>代理接入</h3></div><p class="h-sub">9504 / 9507 的认证信息尚未写入面板配置。</p></section>`
-	}
+	mp := mixedProxyPort()
 	httpsPort := cfg.HTTPSProxyPort
 	if httpsPort <= 0 {
 		httpsPort = 9507
 	}
+	if strings.TrimSpace(cfg.ProxyUsername) == "" || strings.TrimSpace(cfg.ProxyPassword) == "" {
+		return fmt.Sprintf(`<section class="proxy-access"><div class="section-head"><h3>代理接入</h3></div><p class="h-sub">%d / %d 的认证信息尚未写入面板配置。</p></section>`, mp, httpsPort)
+	}
 	host := html.EscapeString(config_host())
 	user := html.EscapeString(cfg.ProxyUsername)
 	pass := html.EscapeString(cfg.ProxyPassword)
-	httpEndpoint := html.EscapeString(config_host() + ":9504")
+	mpStr := strconv.Itoa(mp)
+	httpEndpoint := html.EscapeString(config_host() + ":" + mpStr)
 	httpsEndpoint := html.EscapeString(config_host() + ":" + strconv.Itoa(httpsPort))
 	return fmt.Sprintf(`<section class="proxy-access" aria-label="代理接入方式">
 <div class="section-head"><h3>代理接入</h3><span class="h-sub">独立代理端口</span></div>
@@ -2057,16 +2083,16 @@ func proxyAccessHTML() string {
 <div class="tbl-wrap proxy-access-table-wrap"><table class="tbl proxy-access-table">
 <thead><tr><th>类型</th><th>地址</th><th>设置</th></tr></thead>
 <tbody>
-<tr><td>SOCKS5</td><td class="mono">%s</td><td>端口 9504 · SOCKS5</td></tr>
-<tr><td>HTTP</td><td class="mono">%s</td><td>端口 9504 · HTTP / CONNECT</td></tr>
+<tr><td>SOCKS5</td><td class="mono">%s</td><td>端口 %d · SOCKS5</td></tr>
+<tr><td>HTTP</td><td class="mono">%s</td><td>端口 %d · HTTP / CONNECT</td></tr>
 <tr><td>HTTPS</td><td class="mono">%s</td><td>端口 %d · TLS 加密 HTTP / CONNECT</td></tr>
 </tbody></table></div>
 <div class="proxy-credentials">
 <div><span class="sub-label">用户名</span><code class="copy-field" data-copy="%s" role="button" tabindex="0"><span class="txt">%s</span><span class="copy-hint">复制</span></code></div>
 <div><span class="sub-label">密码</span><code class="copy-field" data-copy="%s" role="button" tabindex="0"><span class="txt">%s</span><span class="copy-hint">复制</span></code></div>
 </div>
-<p class="h-sub proxy-access-help"><b>使用方式：</b>在软件的代理设置中填写服务器、端口、用户名和密码。访问 HTTPS 网站时，HTTP 9504 使用 CONNECT；如果软件要求“HTTPS 代理”或 TLS 代理，选择 HTTPS 并使用 %s。Sparkle / Clash / sing-box 仍建议使用上面的订阅导入。</p>
-</section>`, host+":9504", httpEndpoint, httpsEndpoint, httpsPort, user, user, pass, pass, host+":"+strconv.Itoa(httpsPort))
+<p class="h-sub proxy-access-help"><b>使用方式：</b>在软件的代理设置中填写服务器、端口、用户名和密码。访问 HTTPS 网站时，HTTP %d 使用 CONNECT；如果软件要求“HTTPS 代理”或 TLS 代理，选择 HTTPS 并使用 %s。Sparkle / Clash / sing-box 仍建议使用上面的订阅导入。</p>
+</section>`, host+":"+mpStr, mp, httpEndpoint, mp, httpsEndpoint, httpsPort, user, user, pass, pass, mp, host+":"+strconv.Itoa(httpsPort))
 }
 
 // subV4ItemHTML 是订阅卡里的「IPv4 直连」项。
@@ -2453,10 +2479,16 @@ func infoHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func config_host() string {
-	if cfg.SubscribeHost != "" {
-		return cfg.SubscribeHost
+	if strings.TrimSpace(cfg.SubscribeHost) != "" {
+		return strings.TrimSpace(cfg.SubscribeHost)
 	}
-	return "example.com"
+	if ip := strings.TrimSpace(cfg.PublicIPv4); ip != "" {
+		return ip
+	}
+	if len(cfg.Nodes) > 0 && strings.TrimSpace(cfg.Nodes[0].Host) != "" {
+		return strings.TrimSpace(cfg.Nodes[0].Host)
+	}
+	return "localhost"
 }
 
 func round2(f float64) float64 {
@@ -2506,7 +2538,7 @@ func indexHandler(w http.ResponseWriter, r *http.Request) {
 
 // ---------- 链路看板 /vpn 与 FRP 说明页 /frp ----------
 
-const statusPath = "/var/lib/shyvps-status/status.json"
+var statusPath = "/var/lib/shyvps-status/status.json"
 const speedPath = "/var/lib/shyvps-status/speedtest.jsonl"
 const speedTimerUnit = "shyvps-speedtest.timer"
 
@@ -2937,19 +2969,19 @@ func renderDashboard(w http.ResponseWriter, r *http.Request, errMsg string) {
 	// 顶部只剩状态标识：导航与账号入口都在左侧栏，避免两处重复。
 	toolsHTML := `<span class="tag live auth">已登录</span>`
 	subSection := subSectionHTML
-	footHTML := `统计口径：容器 eth0 累计收发 · 解锁状态每分钟采集 · 测速每小时一次<br>
+	footHTML := `统计口径：主出口网卡实时采集 · 后台指标每 10 秒刷新 · 测速与可达性按插件周期运行<br>
   订阅请用右侧地址（客户端只认 token，不受登录状态影响）`
 	if !signed {
 		toolsHTML = `<span class="tag live guest">游客模式</span>` +
 			`<a class="btn quiet sm" href="/login">登录</a>`
 		subSection = loginSectionHTML
-		footHTML = `统计口径：容器 eth0 累计收发 · 解锁状态每分钟采集 · 测速每小时一次<br>
+		footHTML = `统计口径：主出口网卡实时采集 · 后台指标每 10 秒刷新 · 测速与可达性按插件周期运行<br>
   订阅地址仅登录后可见`
 	}
 
 	ov := collectVPSOverview()
 	ovState := overviewState(ov)
-	svcSnap := loadLiveStatus()
+	svcSnap := withLiveServiceStates(loadLiveStatus())
 	serviceStripHTML, activeCount, serviceTotal := renderPluginServiceStrip(svcSnap)
 	// 月度流量的详细区块已并入顶部卡片：这里只需要 barCls 与 expire，
 	// 其余返回值保留（trafficFacts 同时用于 /api/info），用 _ 丢弃。
@@ -3001,7 +3033,12 @@ func renderDashboard(w http.ResponseWriter, r *http.Request, errMsg string) {
 	if dIP == "" {
 		dIP = primaryHost()
 	}
-	ts := humanTS(st.TS)
+	// 没有新鲜的 status.json 时，更新时间取本机采集时间。
+	tsRaw := st.TS
+	if !liveStatusFresh(st) && !ov.CollectedAt.IsZero() {
+		tsRaw = ov.CollectedAt.UTC().Format(time.RFC3339)
+	}
+	ts := humanTS(tsRaw)
 
 	// 游客看板把 token 掩码成 *，登录后才是真值：同一份布局，两种可见度。
 	subDirect, subV4, subHost, subClash, subSingbox, subV2ray := subURLs()
@@ -3242,6 +3279,8 @@ func npsPageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := loadLiveStatus()
+	httpsPortLabel := strconv.Itoa(publicHTTPSPort())
+	ep := npsLocalEndpoints()
 	rep := strings.NewReplacer(
 		"{{CSS}}", swissCSS,
 		"{{NAV}}", renderSidenav(r.URL.Path, navSigned(r)),
@@ -3253,6 +3292,12 @@ func npsPageHandler(w http.ResponseWriter, r *http.Request) {
 		"{{NPS_CONNECTED}}", strconv.Itoa(st.NPS.Connected),
 		"{{NPS_HOSTS}}", strconv.Itoa(st.NPS.Hosts),
 		"{{NPS_UPDATED}}", humanTS(st.TS),
+		"{{NPS_ALLOWED_DOMAINS}}", html.EscapeString(npsAllowedDomainSummary()),
+		"{{HTTPS_PORT_LABEL}}", html.EscapeString(httpsPortLabel),
+		"{{NPS_WEB_ADDR}}", html.EscapeString(ep.WebAddr),
+		"{{NPS_WEB_PORT}}", strconv.Itoa(ep.WebPort),
+		"{{NPS_HTTP_PORT}}", strconv.Itoa(ep.HTTPProxyPort),
+		"{{SUBD_PORT}}", html.EscapeString(subdListenPort()),
 	)
 	html := rep.Replace(npsPageHTML())
 	// 该路径不在 CF Worker 的 SUB_PREFIXES 里，不会被加上 no-store，
@@ -3382,6 +3427,7 @@ func main() {
 		log.Fatalf("inline rules: %v", err)
 	}
 	InitBaseline()
+	startOverviewSampler()
 	go runAIServices()
 
 	mux := http.NewServeMux()

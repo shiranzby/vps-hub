@@ -41,6 +41,31 @@ type nasResp struct {
 
 var nasMu sync.Mutex
 
+func decodeNasServicesJSON(b []byte) ([]nasService, error) {
+	trimmed := strings.TrimSpace(string(b))
+	if trimmed == "" {
+		return []nasService{}, nil
+	}
+	if strings.HasPrefix(trimmed, "[") {
+		var list []nasService
+		if err := json.Unmarshal([]byte(trimmed), &list); err != nil {
+			return nil, err
+		}
+		if list == nil {
+			return []nasService{}, nil
+		}
+		return list, nil
+	}
+	var p nasPayload
+	if err := json.Unmarshal([]byte(trimmed), &p); err != nil {
+		return nil, err
+	}
+	if p.Services == nil {
+		return []nasService{}, nil
+	}
+	return p.Services, nil
+}
+
 func loadNasServices() ([]nasService, error) {
 	b, err := os.ReadFile(nasDataPath)
 	if err != nil {
@@ -49,14 +74,7 @@ func loadNasServices() ([]nasService, error) {
 		}
 		return nil, err
 	}
-	var p nasPayload
-	if err := json.Unmarshal(b, &p); err != nil {
-		return nil, err
-	}
-	if p.Services == nil {
-		return []nasService{}, nil
-	}
-	return p.Services, nil
+	return decodeNasServicesJSON(b)
 }
 
 // saveNasServices 原子写 + 备份上一版，只留最近 10 份。

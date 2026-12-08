@@ -1,0 +1,22 @@
+{
+  "id": "frp",
+  "name": "FRP 内网穿透服务端 (frps)",
+  "category": "tunnel",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "现代轻量级 frps 服务端（支持 TCP/KCP/QUIC 多路复用、秒级重连、随机强 Token 与仅监听 127.0.0.1 的管理接口），与 NPS 平行可选",
+  "web_plugin": "frp-web",
+  "systemd_service": "frps",
+  "backup_paths": ["/etc/frp/frps.toml"],
+  "config_schema": [
+    { "key": "bind_port", "label": "TCP 主桥接端口", "type": "int", "default": 7000, "required": true },
+    { "key": "kcp_bind_port", "label": "KCP UDP 桥接端口（0 关闭）", "type": "int", "default": 7000 },
+    { "key": "quic_bind_port", "label": "QUIC UDP 桥接端口（0 关闭）", "type": "int", "default": 7001 },
+    { "key": "vhost_http_port", "label": "本机 HTTP 汇聚端口（供 Nginx 反代）", "type": "int", "default": 9413, "required": true },
+    { "key": "dashboard_port", "label": "Dashboard 管理端口（仅 127.0.0.1）", "type": "int", "default": 7500, "required": true },
+    { "key": "dashboard_user", "label": "Dashboard 用户名", "type": "string", "default": "admin", "required": true },
+    { "key": "dashboard_pwd", "label": "Dashboard 密码（留空安装时随机生成）", "type": "password", "default": "" },
+    { "key": "auth_token", "label": "客户端鉴权 Token（留空安装时随机生成）", "type": "password", "default": "" },
+    { "key": "binary_url", "label": "自定义 frps 压缩包地址（可选）", "type": "string", "default": "" }
+  ]
+}

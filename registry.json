@@ -1,32 +1,24 @@
 {
   "schema_version": 1,
   "name": "vps-hub",
-  "description": "插件化、声明式、零硬编码的轻量级 VPS 服务与 Web 面板套件仓库",
+  "description": "插件化、声明式、零硬编码的轻量级 VPS 服务与统一 Web 面板套件仓库（唯一面板底座 subd-panel）",
   "plugins": [
     {
-      "id": "panel-core",
-      "name": "Web 管理面板底座",
+      "id": "subd-panel",
+      "name": "统一 Web 面板与链路看板底座 (subd-panel)",
       "category": "core",
       "type": "core",
-      "version": "1.0.0",
-      "description": "极简 Go 单二进制面板底座：动态加载 *-web 插件、双向同步 vps.json、支持整机导出迁移"
-    },
-    {
-      "id": "subd-panel",
-      "name": "链路看板核心面板 (subd)",
-      "category": "core",
-      "type": "service",
-      "version": "1.1.0",
-      "description": "瑞士极简双列链路看板底座（CPU/内存/磁盘/月流量、各地延迟地图、多格式订阅与账号设置）；内网穿透/NAS 索引/带宽测速/代理统计二级导航均按已装插件动态挂载"
+      "version": "2.0.0",
+      "description": "vps-hub 唯一统一 Go 单二进制面板底座：瑞士极简链路看板、多格式订阅、动态挂载全部 *-web 插件与声明式配置中心 (/hub)、整机导出迁移"
     },
     {
       "id": "sing-box",
       "name": "sing-box 多协议代理",
       "category": "proxy",
       "type": "service",
-      "version": "1.0.0",
-      "web_plugin": "sing-box-web",
-      "description": "VLESS Reality + Hysteria2 多协议代理服务端（支持小内存限额）"
+      "version": "1.1.0",
+      "description": "VLESS Reality + Hysteria2 多协议代理服务端（支持小内存限额、本机面板域名回环直达与服务端 auth_user 真链式落地）",
+      "web_plugin": "sing-box-web"
     },
     {
       "id": "sing-box-web",
@@ -34,8 +26,11 @@
       "category": "proxy",
       "type": "web",
       "version": "1.0.0",
-      "requires": ["panel-core", "sing-box"],
-      "description": "可视化编辑节点参数、自动生成 Clash/sing-box/URI 订阅链接"
+      "description": "可视化编辑节点参数、自动生成 VLESS Reality 与 Hysteria2 节点链接",
+      "requires": [
+        "subd-panel",
+        "sing-box"
+      ]
     },
     {
       "id": "nps",
@@ -43,8 +38,8 @@
       "category": "tunnel",
       "type": "service",
       "version": "1.1.0",
-      "web_plugin": "nps-web",
-      "description": "NPS KCP/TCP 内网穿透服务端（9502 桥接 / 9402 管理 / 9403 HTTP 汇聚，支持自定义 PR364 修复版二进制与迁移打包）"
+      "description": "NPS KCP/TCP 内网穿透服务端（9502 桥接 / 9402 管理 / 9403 HTTP 汇聚，支持自定义 PR364 修复版二进制与迁移打包）",
+      "web_plugin": "nps-web"
     },
     {
       "id": "nps-web",
@@ -52,8 +47,32 @@
       "category": "tunnel",
       "type": "web",
       "version": "1.1.0",
-      "requires": ["panel-core", "nps"],
-      "description": "完整管理 NPS 客户端（vkey）、域名隧道、TCP/UDP 端口转发（零中断热更新），并一键生成 NAS/Linux/Docker/Windows 的 NPC 接入与迁移配置"
+      "description": "完整管理 NPS 客户端（vkey）、域名隧道、TCP/UDP 端口转发（零中断热更新），并一键生成 NAS/Linux/Docker/Windows 的 NPC 接入与迁移配置",
+      "requires": [
+        "subd-panel",
+        "nps"
+      ]
+    },
+    {
+      "id": "frp",
+      "name": "FRP 内网穿透服务端 (frps)",
+      "category": "tunnel",
+      "type": "service",
+      "version": "1.0.0",
+      "description": "现代轻量级 frps 服务端（支持 TCP/KCP/QUIC 多路复用、秒级重连、随机强 Token 与仅监听 127.0.0.1 的管理接口），与 NPS 平行可选",
+      "web_plugin": "frp-web"
+    },
+    {
+      "id": "frp-web",
+      "name": "FRP 隧道观测与客户端配置页",
+      "category": "tunnel",
+      "type": "web",
+      "version": "1.0.0",
+      "description": "实时查看 frps 在线代理列表并一键生成 frpc.toml 客户端配置",
+      "requires": [
+        "subd-panel",
+        "frp"
+      ]
     },
     {
       "id": "easytier",
@@ -61,8 +80,8 @@
       "category": "mesh",
       "type": "service",
       "version": "1.0.0",
-      "web_plugin": "easytier-web",
-      "description": "EasyTier P2P/Relay 异地组网服务端（适配串流、远程桌面与手机/平板互联）"
+      "description": "EasyTier P2P/Relay 异地组网服务端（适配串流、远程桌面与移动端互联）",
+      "web_plugin": "easytier-web"
     },
     {
       "id": "easytier-web",
@@ -70,8 +89,11 @@
       "category": "mesh",
       "type": "web",
       "version": "1.0.0",
-      "requires": ["panel-core", "easytier"],
-      "description": "实时查看节点 P2P/Relay 状态、延迟与 NAT 类型，在线修改组网配置"
+      "description": "实时查看所有组网节点的 P2P/Relay 模式、延迟、丢包率与 NAT 类型",
+      "requires": [
+        "subd-panel",
+        "easytier"
+      ]
     },
     {
       "id": "rustdesk",
@@ -79,8 +101,8 @@
       "category": "remote",
       "type": "service",
       "version": "1.0.0",
-      "web_plugin": "rustdesk-web",
-      "description": "自建 RustDesk hbbs / hbbr 中继服务器（支持强制中继与公钥管理）"
+      "description": "自建 RustDesk hbbs / hbbr 中继服务器（支持强制中继与密钥认证）",
+      "web_plugin": "rustdesk-web"
     },
     {
       "id": "rustdesk-web",
@@ -88,8 +110,11 @@
       "category": "remote",
       "type": "web",
       "version": "1.0.0",
-      "requires": ["panel-core", "rustdesk"],
-      "description": "实时读取本机公钥与 ID/中继地址，一键复制客户端配置并启停服务"
+      "description": "展示 RustDesk ID/中继地址与服务器公钥，支持一键复制客户端配置",
+      "requires": [
+        "subd-panel",
+        "rustdesk"
+      ]
     },
     {
       "id": "wireguard",
@@ -97,8 +122,8 @@
       "category": "mesh",
       "type": "service",
       "version": "1.0.0",
-      "web_plugin": "wireguard-web",
-      "description": "内核级 WireGuard 组网服务端（wg0），低延迟直连内网"
+      "description": "内核级 WireGuard 组网服务端 (wg0)，低延迟直连内网设备",
+      "web_plugin": "wireguard-web"
     },
     {
       "id": "wireguard-web",
@@ -106,8 +131,85 @@
       "category": "mesh",
       "type": "web",
       "version": "1.0.0",
-      "requires": ["panel-core", "wireguard"],
-      "description": "查看 wg0 握手状态与流量，管理客户端公钥并生成标准配置"
+      "description": "实时查看 wg0 握手状态与收发流量，配合下方声明式表单管理客户端公钥",
+      "requires": [
+        "subd-panel",
+        "wireguard"
+      ]
+    },
+    {
+      "id": "static-site",
+      "name": "纯静态站点与备案页托管",
+      "category": "web",
+      "type": "service",
+      "version": "1.0.0",
+      "description": "零额外内存占用纯静态个人随笔站生成器（由 Nginx 直接托管，自动悬挂首页底部中央 ICP/公安备案号链接，与子域反代彻底隔离）",
+      "web_plugin": "static-site-web"
+    },
+    {
+      "id": "static-site-web",
+      "name": "静态站点与备案页管理",
+      "category": "web",
+      "type": "web",
+      "version": "1.0.0",
+      "description": "查看纯静态站点状态与备案号配置，一键重新生成页面并重载 Nginx",
+      "requires": [
+        "subd-panel",
+        "static-site"
+      ]
+    },
+    {
+      "id": "caddy-proxy",
+      "name": "Caddy 自动 HTTPS 反向代理",
+      "category": "web",
+      "type": "service",
+      "version": "1.0.0",
+      "description": "零证书运维的单二进制自动 HTTPS 反代引擎（可选替代 Nginx+certbot），直接从 vps.json 的 infra.domains 生成 Caddyfile"
+    },
+    {
+      "id": "firewall-hardening",
+      "name": "防火墙自动白名单与安全加固",
+      "category": "security",
+      "type": "service",
+      "version": "1.0.0",
+      "description": "自动读取 vps.json 全部已装插件声明端口生成最小放行 nftables 规则（始终强制保留 SSH 端口防失联），支持可选 SSH 密钥加固",
+      "web_plugin": "firewall-web"
+    },
+    {
+      "id": "firewall-web",
+      "name": "防火墙规则观测页",
+      "category": "security",
+      "type": "web",
+      "version": "1.0.0",
+      "description": "实时查看 nftables 自动生成的端口白名单与拦截计数",
+      "requires": [
+        "subd-panel",
+        "firewall-hardening"
+      ]
+    },
+    {
+      "id": "swap-zram-tuner",
+      "name": "小内存 ZRAM 与 BBR 网络调优",
+      "category": "system",
+      "type": "service",
+      "version": "1.0.0",
+      "description": "零常驻内存系统调优插件：启用 zram 压缩内存防止 512MB 小机 OOM，开启 TCP BBR+fq 与 UDP 缓冲区优化（适配 KCP/Hysteria2）"
+    },
+    {
+      "id": "backup-sync",
+      "name": "加密异地自动备份 (WebDAV / S3 / R2)",
+      "category": "ops",
+      "type": "service",
+      "version": "1.0.0",
+      "description": "零常驻内存定时备份：周期执行 vpsctl export，可选 AES-256 加密后推送至 WebDAV / S3 / R2 并自动滚动清理本地旧包"
+    },
+    {
+      "id": "notify-bot",
+      "name": "轻量告警通知 (Telegram / 企微 / Bark)",
+      "category": "ops",
+      "type": "service",
+      "version": "1.0.0",
+      "description": "零常驻内存告警插件：支持 Telegram / 企业微信 Webhook / Bark，结合 vpsctl doctor 定时巡检并在发现服务掉线、内存告急或证书临期时自动推送告警"
     },
     {
       "id": "shypanel-agent",
@@ -115,8 +217,8 @@
       "category": "monitor",
       "type": "service",
       "version": "1.0.0",
-      "web_plugin": "shypanel-agent-web",
-      "description": "轻量服务器状态上报探针（支持对接 shypanel / 自定义 Cloudflare 监控面板）"
+      "description": "轻量服务器指标上报探针（支持对接 shypanel / Cloudflare Worker 监控面板，零硬编码）",
+      "web_plugin": "shypanel-agent-web"
     },
     {
       "id": "shypanel-agent-web",
@@ -124,8 +226,11 @@
       "category": "monitor",
       "type": "web",
       "version": "1.0.0",
-      "requires": ["panel-core", "shypanel-agent"],
-      "description": "管理探针上报地址、Node ID 与密钥，实时查看上报运行状态"
+      "description": "查看探针上报日志与运行状态，在线修改上报面板地址与密钥",
+      "requires": [
+        "subd-panel",
+        "shypanel-agent"
+      ]
     },
     {
       "id": "speed-latency",
@@ -133,8 +238,8 @@
       "category": "probe",
       "type": "service",
       "version": "1.0.0",
-      "web_plugin": "speed-latency-web",
-      "description": "定时采集三网/节点延迟与带宽快照，提供零依赖测速接口"
+      "description": "定时探测目标节点 ICMP/TCP 延迟与下载测速快照，供前端看板读取",
+      "web_plugin": "speed-latency-web"
     },
     {
       "id": "speed-latency-web",
@@ -142,8 +247,11 @@
       "category": "probe",
       "type": "web",
       "version": "1.0.0",
-      "requires": ["panel-core", "speed-latency"],
-      "description": "在线触发测速与延迟采集，查看历史延迟趋势与丢包率"
+      "description": "查看延迟快照并一键触发实时延迟采集与下行带宽测速",
+      "requires": [
+        "subd-panel",
+        "speed-latency"
+      ]
     },
     {
       "id": "nas-index",
@@ -151,8 +259,10 @@
       "category": "nas",
       "type": "service",
       "version": "1.0.0",
-      "requires": ["subd-panel"],
-      "description": "为 subd-panel 链路看板按需挂载「NAS 服务索引 (/nas)」侧边栏页面、连通性探测接口与订阅回源域名规则"
+      "description": "为 subd-panel 链路看板按需挂载「NAS 服务索引 (/nas)」侧边栏页面、连通性探测接口与订阅回源域名规则",
+      "requires": [
+        "subd-panel"
+      ]
     },
     {
       "id": "agent-stats",
@@ -160,8 +270,11 @@
       "category": "proxy",
       "type": "service",
       "version": "1.0.0",
-      "requires": ["subd-panel", "sing-box"],
-      "description": "为 subd-panel 链路看板按需挂载「代理访问统计 (/agent)」侧边栏页面与来源/站点流量统计数据目录"
+      "description": "为 subd-panel 链路看板按需挂载「代理访问统计 (/agent)」侧边栏页面与来源/站点流量统计数据目录",
+      "requires": [
+        "subd-panel",
+        "sing-box"
+      ]
     },
     {
       "id": "bandwidth-test",
@@ -169,8 +282,10 @@
       "category": "probe",
       "type": "panel",
       "version": "1.0.0",
-      "requires": ["subd-panel"],
-      "description": "按需挂载首页「带宽趋势」卡片、/speed 带宽历史与自动测速开关（省流量小鸡可单独关闭）"
+      "description": "独立挂载带宽趋势卡片、测速历史与自动测速开关，支持按节点流量配额独立启停。",
+      "requires": [
+        "subd-panel"
+      ]
     },
     {
       "id": "latency-probe",
@@ -178,8 +293,10 @@
       "category": "probe",
       "type": "panel",
       "version": "1.0.0",
-      "requires": ["subd-panel"],
-      "description": "按需挂载 KKCE 全国/海外延迟地图、三大运营商与七大区汇总、/speed 观测明细与局部无刷新即时测速"
+      "description": "对接 KKCE Observer Worker，提供中国/海外地图、三大运营商与七大区统计及无刷新即时重测。",
+      "requires": [
+        "subd-panel"
+      ]
     },
     {
       "id": "ai-reach",
@@ -187,8 +304,10 @@
       "category": "probe",
       "type": "panel",
       "version": "1.0.0",
-      "requires": ["subd-panel"],
-      "description": "定时检测 ChatGPT / Claude / Gemini 等 AI 服务连通性与 Cloudflare 风控状态，渲染首页可达性卡片"
+      "description": "每 5 分钟探测 ChatGPT / OpenAI API / Claude 等 AI 端点可达性并在首页渲染状态卡片。",
+      "requires": [
+        "subd-panel"
+      ]
     },
     {
       "id": "outbound-guard",
@@ -196,8 +315,10 @@
       "category": "guard",
       "type": "panel",
       "version": "1.0.0",
-      "requires": ["subd-panel"],
-      "description": "对接本机出站守护账本（如 GCP 190 GiB/月），在右侧栏展示出站保护进度并同步至月流量与订阅账号信息"
+      "description": "读取本机出站限额账本（如 GCP 190 GiB/月），在右侧栏渲染出站保护卡片并同步至月流量与订阅信息。",
+      "requires": [
+        "subd-panel"
+      ]
     }
   ]
 }

@@ -1,0 +1,16 @@
+{
+  "id": "firewall-web",
+  "name": "防火墙规则观测页",
+  "category": "security",
+  "type": "web",
+  "version": "1.0.0",
+  "description": "实时查看 nftables 自动生成的端口白名单与拦截计数",
+  "requires": ["subd-panel", "firewall-hardening"],
+  "target_service": "firewall-hardening",
+  "menu": { "group": "安全与运维", "label": "防火墙安全", "order": 80 },
+  "route": "/p/firewall",
+  "ui": "ui/index.html",
+  "actions": {
+    "rules": "actions/rules.sh"
+  }
+}

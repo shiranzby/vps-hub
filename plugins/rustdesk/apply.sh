@@ -5,6 +5,7 @@ source "${VPS_HUB_DIR:-/opt/vps-hub}/lib/common.sh"
 RELAY_HOST="$(hub_cfg rustdesk relay_host "")"
 [[ -z "$RELAY_HOST" ]] && RELAY_HOST="$(hub_cfg host domain "")"
 [[ -z "$RELAY_HOST" ]] && RELAY_HOST="$(hub_cfg host ipv4 "127.0.0.1")"
+RELAY_PORT="$(hub_cfg rustdesk relay_port 21117)"
 KEY_ONLY="$(hub_cfg rustdesk key_only true)"
 ALWAYS_RELAY="$(hub_cfg rustdesk always_use_relay true)"
 
@@ -38,7 +39,7 @@ After=network-online.target rustdesk-hbbr.service
 Type=simple
 WorkingDirectory=/opt/rustdesk
 Environment=ALWAYS_USE_RELAY=${RELAY_ENV}
-ExecStart=/opt/rustdesk/hbbs -r ${RELAY_HOST}:21117 ${KFLAG}
+ExecStart=/opt/rustdesk/hbbs -r ${RELAY_HOST}:${RELAY_PORT} ${KFLAG}
 Restart=always
 RestartSec=3s
 

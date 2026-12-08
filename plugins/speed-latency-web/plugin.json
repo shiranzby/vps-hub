@@ -5,7 +5,7 @@
   "type": "web",
   "version": "1.0.0",
   "description": "查看延迟快照并一键触发实时延迟采集与下行带宽测速",
-  "requires": ["panel-core", "speed-latency"],
+  "requires": ["subd-panel", "speed-latency"],
   "target_service": "speed-latency",
   "menu": { "group": "监控与测速", "label": "测速与延迟", "order": 60 },
   "route": "/p/speed-latency",

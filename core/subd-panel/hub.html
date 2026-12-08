@@ -1,0 +1,252 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg"><title>插件中心 · {{BRAND}}</title>
+<style>{{CSS}}
+.hub-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.hub-tab{border:1px solid var(--line);background:var(--surface);color:var(--ink-2);padding:7px 14px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600}
+.hub-tab.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.hub-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.hub-card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.hub-card-hd{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.hub-card h3{margin:0;font-size:15px}
+.hub-card p{margin:0;font-size:12.5px;color:var(--ink-2);line-height:1.55}
+.hub-card-foot{margin-top:auto;padding-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hub-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:12px}
+.hub-field{display:flex;flex-direction:column;gap:4px}
+.hub-field label{font-size:12px;font-weight:600;color:var(--ink-2)}
+.hub-field input,.hub-field select,.hub-field textarea{padding:7px 9px;border:1px solid var(--line);border-radius:7px;font-size:13px;background:var(--bg);color:var(--ink)}
+.hub-out{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;max-height:320px;overflow:auto;margin-top:12px}
+.hub-msg{font-size:12.5px;color:var(--ink-2);margin-left:8px}
+.hub-msg.err{color:#b42318}
+</style></head><body>
+<div class="app">{{NAV}}<main class="content">
+  <header class="masthead">
+    <div class="row">
+      <div>
+        <h1>vps-hub 插件与整机中心</h1>
+        <p class="meta">单一面板底座 · 声明式配置双向同步 /etc/vps-hub/vps.json · 动态加载全部 *-web 插件</p>
+      </div>
+      <div class="links">
+        <button class="btn quiet sm" type="button" id="hub-apply-all">全量 Apply</button>
+        <button class="btn quiet sm" type="button" id="hub-infra-sync">同步 DNS/证书/Nginx</button>
+        <a class="btn sm" href="/api/backup/export">导出整机迁移包</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="section first">
+    <div class="hub-tabs" id="hub-tabs"></div>
+    <div id="hub-view">正在加载 vps-hub 插件清单…</div>
+    <pre class="hub-out" id="hub-out" hidden></pre>
+  </section>
+</main></div>
+<script>
+(function(){
+  "use strict";
+  var overview = null;
+  var currentTab = "market";
+  var view = document.getElementById("hub-view");
+  var tabs = document.getElementById("hub-tabs");
+  var outBox = document.getElementById("hub-out");
+
+  function esc(v){ return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+  function showOut(text){ outBox.hidden = !text; outBox.textContent = text || ""; }
+
+  async function api(url, opt){
+    var r = await fetch(url, Object.assign({ headers: { "Content-Type": "application/json" } }, opt || {}));
+    var data = await r.json().catch(function(){ return {}; });
+    if(!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+    return data;
+  }
+
+  // Expose unified bridge so all plugins/*-web/ui/index.html work out of the box
+  window.vpsHub = {
+    action: async function(pluginId, act, payload){
+      return api("/api/plugins/" + encodeURIComponent(pluginId) + "/action/" + encodeURIComponent(act), {
+        method: "POST", body: JSON.stringify(payload || {})
+      });
+    },
+    toast: function(msg){ showOut(String(msg || "")); }
+  };
+
+  function renderTabs(){
+    var items = [{ id: "market", label: "插件市场" }];
+    (overview.plugins || []).forEach(function(p){
+      if(p.installed && p.has_ui){
+        items.push({ id: "web:" + p.manifest.id, label: (p.manifest.menu && p.manifest.menu.label) || p.manifest.name });
+      }
+    });
+    items.push({ id: "host", label: "主机与基础设施" });
+    tabs.innerHTML = items.map(function(it){
+      return '<button type="button" class="hub-tab' + (currentTab === it.id ? ' active' : '') + '" data-tab="' + esc(it.id) + '">' + esc(it.label) + '</button>';
+    }).join("");
+    tabs.querySelectorAll("[data-tab]").forEach(function(btn){
+      btn.addEventListener("click", function(){
+        currentTab = btn.getAttribute("data-tab");
+        showOut("");
+        render();
+      });
+    });
+  }
+
+  function renderMarket(){
+    var list = (overview.plugins || []).filter(function(p){ return p.manifest.type !== "web"; });
+    view.innerHTML = '<div class="hub-grid">' + list.map(function(p){
+      var m = p.manifest;
+      var svcs = Object.keys(p.services || {}).map(function(k){ return k + ":" + p.services[k]; }).join(" · ");
+      var badge = p.installed ? '<span class="pill ok">已安装</span>' : '<span class="tag">未安装</span>';
+      var btns = p.installed
+        ? '<button class="btn quiet sm" data-cfg="' + esc(m.id) + '">配置</button>'
+          + (m.id !== "subd-panel" ? '<button class="btn quiet sm" data-rm="' + esc(m.id) + '">卸载</button>' : '')
+        : '<button class="btn sm" data-inst="' + esc(m.id) + '">安装' + (m.web_plugin ? ' (+Web)' : '') + '</button>';
+      return '<div class="hub-card"><div class="hub-card-hd"><h3>' + esc(m.name) + '</h3>' + badge + '</div>'
+        + '<p>' + esc(m.description) + '</p>'
+        + '<p class="mono">' + esc(m.id) + ' · v' + esc(m.version) + (svcs ? ' · ' + esc(svcs) : '') + '</p>'
+        + '<div class="hub-card-foot">' + btns + '</div></div>';
+    }).join("") + '</div>';
+
+    view.querySelectorAll("[data-inst]").forEach(function(b){
+      b.addEventListener("click", async function(){
+        var id = b.getAttribute("data-inst");
+        b.disabled = true; showOut("正在安装 " + id + " …");
+        try {
+          var res = await api("/api/plugins/" + encodeURIComponent(id) + "/install", { method: "POST", body: JSON.stringify({ with_web: true }) });
+          showOut(res.output || "安装完成");
+          await load();
+        } catch(e){ showOut("安装失败: " + e.message); b.disabled = false; }
+      });
+    });
+    view.querySelectorAll("[data-rm]").forEach(function(b){
+      b.addEventListener("click", async function(){
+        var id = b.getAttribute("data-rm");
+        if(!confirm("确认卸载插件 " + id + "？")) return;
+        b.disabled = true; showOut("正在卸载 " + id + " …");
+        try {
+          var res = await api("/api/plugins/" + encodeURIComponent(id) + "/remove", { method: "POST" });
+          showOut(res.output || "卸载完成");
+          await load();
+        } catch(e){ showOut("卸载失败: " + e.message); b.disabled = false; }
+      });
+    });
+    view.querySelectorAll("[data-cfg]").forEach(function(b){
+      b.addEventListener("click", function(){
+        currentTab = "cfg:" + b.getAttribute("data-cfg");
+        render();
+      });
+    });
+  }
+
+  function renderSchemaForm(container, targetId){
+    var p = (overview.plugins || []).find(function(x){ return x.manifest.id === targetId; });
+    if(!p || !p.manifest.config_schema || !p.manifest.config_schema.length) return;
+    var cfg = (p.entry && p.entry.config) || {};
+    var box = document.createElement("div");
+    box.style.marginTop = "20px";
+    box.innerHTML = '<h3>声明式配置：' + esc(p.manifest.name) + ' (' + esc(targetId) + ')</h3>'
+      + '<div class="hub-form">' + p.manifest.config_schema.map(function(f){
+        var val = cfg[f.key] !== undefined ? cfg[f.key] : (f.default !== undefined ? f.default : "");
+        if(Array.isArray(val)) val = val.join("\n");
+        var ctrl = "";
+        if(f.type === "bool"){
+          ctrl = '<select data-k="' + esc(f.key) + '"><option value="true"' + (val ? ' selected' : '') + '>true</option><option value="false"' + (!val ? ' selected' : '') + '>false</option></select>';
+        } else if(f.type === "select"){
+          ctrl = '<select data-k="' + esc(f.key) + '">' + (f.options || []).map(function(o){
+            return '<option value="' + esc(o) + '"' + (String(val) === String(o) ? ' selected' : '') + '>' + esc(o) + '</option>';
+          }).join("") + '</select>';
+        } else if(f.type === "textarea" || f.type === "list"){
+          ctrl = '<textarea rows="3" data-k="' + esc(f.key) + '">' + esc(val) + '</textarea>';
+        } else {
+          var t = f.type === "password" ? "password" : (f.type === "int" ? "number" : "text");
+          ctrl = '<input type="' + t + '" data-k="' + esc(f.key) + '" value="' + esc(val) + '" placeholder="' + esc(f.placeholder || "") + '">';
+        }
+        return '<div class="hub-field"><label>' + esc(f.label) + (f.required ? ' *' : '') + '</label>' + ctrl + (f.help ? '<span class="h-sub">' + esc(f.help) + '</span>' : '') + '</div>';
+      }).join("") + '</div>'
+      + '<div style="margin-top:14px;display:flex;gap:8px;align-items:center">'
+      + '<button class="btn sm" type="button" id="hub-save-cfg">保存并应用生效</button>'
+      + '<button class="btn quiet sm" type="button" id="hub-back-market">返回插件市场</button>'
+      + '<span class="hub-msg" id="hub-cfg-msg"></span></div>';
+    container.appendChild(box);
+    box.querySelector("#hub-back-market").addEventListener("click", function(){ currentTab = "market"; render(); });
+    box.querySelector("#hub-save-cfg").addEventListener("click", async function(){
+      var payload = {};
+      box.querySelectorAll("[data-k]").forEach(function(el){ payload[el.getAttribute("data-k")] = el.value; });
+      var msg = box.querySelector("#hub-cfg-msg");
+      msg.className = "hub-msg"; msg.textContent = "正在保存并执行 apply.sh …";
+      try {
+        var res = await api("/api/plugins/" + encodeURIComponent(targetId) + "/config", {
+          method: "PUT", body: JSON.stringify({ config: payload, apply: true })
+        });
+        msg.textContent = "保存并应用成功";
+        if(res.output) showOut(res.output);
+        await load();
+      } catch(e){ msg.className = "hub-msg err"; msg.textContent = "失败: " + e.message; }
+    });
+  }
+
+  async function renderWebPlugin(webId){
+    var p = (overview.plugins || []).find(function(x){ return x.manifest.id === webId; });
+    view.innerHTML = "<p>正在加载插件视图…</p>";
+    try {
+      var r = await fetch("/api/plugins/" + encodeURIComponent(webId) + "/ui", { cache: "no-store" });
+      var html = await r.text();
+      view.innerHTML = html;
+      // Execute embedded plugin scripts
+      view.querySelectorAll("script").forEach(function(old){
+        var s = document.createElement("script");
+        s.textContent = old.textContent;
+        old.parentNode.replaceChild(s, old);
+      });
+      if(p && p.manifest.target_service){
+        renderSchemaForm(view, p.manifest.target_service);
+      }
+    } catch(e){ view.innerHTML = '<p class="hub-msg err">加载插件 UI 失败: ' + esc(e.message) + '</p>'; }
+  }
+
+  function renderHost(){
+    var h = overview.host || {};
+    view.innerHTML = '<h3>主机声明 (/etc/vps-hub/vps.json -> host)</h3><div class="hub-form">'
+      + ['name','domain','ipv4','ipv6','memory_profile','nginx_sites_dir','certs_dir','secrets_dir'].map(function(k){
+        return '<div class="hub-field"><label>' + esc(k) + '</label><input data-hk="' + esc(k) + '" value="' + esc(h[k] || '') + '"></div>';
+      }).join("") + '</div><div style="margin-top:14px"><button class="btn sm" id="hub-save-host">保存主机配置</button><span class="hub-msg" id="hub-host-msg"></span></div>';
+    view.querySelector("#hub-save-host").addEventListener("click", async function(){
+      var hc = {};
+      view.querySelectorAll("[data-hk]").forEach(function(el){ hc[el.getAttribute("data-hk")] = el.value.trim(); });
+      var msg = view.querySelector("#hub-host-msg");
+      try {
+        await api("/api/host", { method: "PUT", body: JSON.stringify(hc) });
+        msg.textContent = "已保存";
+        await load();
+      } catch(e){ msg.className = "hub-msg err"; msg.textContent = e.message; }
+    });
+  }
+
+  function render(){
+    renderTabs();
+    if(currentTab === "market") renderMarket();
+    else if(currentTab === "host") renderHost();
+    else if(currentTab.indexOf("cfg:") === 0){ view.innerHTML = ""; renderSchemaForm(view, currentTab.slice(4)); }
+    else if(currentTab.indexOf("web:") === 0) renderWebPlugin(currentTab.slice(4));
+  }
+
+  async function load(){
+    try {
+      overview = await api("/api/overview");
+      render();
+    } catch(e){
+      view.innerHTML = '<p class="note">当前机器未初始化 /etc/vps-hub/vps.json（' + esc(e.message) + '）。运行 vps-hub 的 install.sh 后即可启用插件中心。</p>';
+    }
+  }
+
+  document.getElementById("hub-apply-all").addEventListener("click", async function(){
+    showOut("正在执行 vpsctl apply --all …");
+    try { var r = await api("/api/apply-all", { method: "POST" }); showOut(r.output || "完成"); } catch(e){ showOut("失败: " + e.message); }
+  });
+  document.getElementById("hub-infra-sync").addEventListener("click", async function(){
+    showOut("正在执行 infra sync …");
+    try { var r = await api("/api/infra/sync", { method: "POST" }); showOut(JSON.stringify(r.data || r.output, null, 2)); } catch(e){ showOut("失败: " + e.message); }
+  });
+
+  load();
+}());
+</script>
+</body></html>

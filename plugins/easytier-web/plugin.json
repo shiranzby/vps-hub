@@ -5,7 +5,7 @@
   "type": "web",
   "version": "1.0.0",
   "description": "实时查看所有组网节点的 P2P/Relay 模式、延迟、丢包率与 NAT 类型",
-  "requires": ["panel-core", "easytier"],
+  "requires": ["subd-panel", "easytier"],
   "target_service": "easytier",
   "menu": { "group": "组网与远程", "label": "EasyTier 组网", "order": 30 },
   "route": "/p/easytier",

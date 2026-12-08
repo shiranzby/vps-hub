@@ -1,0 +1,19 @@
+{
+  "id": "swap-zram-tuner",
+  "name": "小内存 ZRAM 与 BBR 网络调优",
+  "category": "system",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "零常驻内存系统调优插件：启用 zram 压缩内存防止 512MB 小机 OOM，开启 TCP BBR+fq 与 UDP 缓冲区优化（适配 KCP/Hysteria2）",
+  "systemd_service": "vps-hub-zram",
+  "backup_paths": ["/etc/sysctl.d/99-vps-hub-tuner.conf"],
+  "config_schema": [
+    { "key": "enable_zram", "label": "启用 ZRAM 压缩内存", "type": "bool", "default": true },
+    { "key": "zram_percent", "label": "ZRAM 占物理内存百分比", "type": "int", "default": 50, "required": true },
+    { "key": "zram_algo", "label": "ZRAM 压缩算法", "type": "select", "default": "zstd", "options": ["zstd", "lz4", "lzo"], "required": true },
+    { "key": "swappiness", "label": "vm.swappiness", "type": "int", "default": 60, "required": true },
+    { "key": "vfs_cache_pressure", "label": "vm.vfs_cache_pressure", "type": "int", "default": 100, "required": true },
+    { "key": "enable_bbr", "label": "开启 TCP BBR + fq", "type": "bool", "default": true },
+    { "key": "udp_buf_mb", "label": "UDP 收发缓冲区上限 (MB)", "type": "int", "default": 8, "required": true }
+  ]
+}

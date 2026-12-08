@@ -40,10 +40,11 @@ func invalidateNASConnectionCache() {
 }
 
 func nasConnectionTarget(host string) string {
+	ep := npsLocalEndpoints()
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(host)), "nps.") {
-		return "http://127.0.0.1:9402/"
+		return "http://" + ep.WebAddr + "/"
 	}
-	return "http://127.0.0.1:9403/"
+	return "http://" + ep.HTTPProxyAddr + "/"
 }
 
 func nasConnections(force ...bool) map[string]nasConnection {

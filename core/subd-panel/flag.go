@@ -7,26 +7,57 @@ import (
 
 const defaultSiteFlagCode = "UN"
 
+// siteRegions 按顺序匹配：tokens 是要求词边界的短代码，phrases 是整词或中文名，按子串匹配。
+var siteRegions = []struct {
+	code    string
+	tokens  []string
+	phrases []string
+}{
+	{"SG", []string{"sg"}, []string{"新加坡", "singapore"}},
+	{"HK", []string{"hk"}, []string{"香港", "hong kong"}},
+	{"JP", []string{"jp"}, []string{"日本", "tokyo", "japan"}},
+	{"CN", []string{"hz", "cn"}, []string{"杭州", "china", "中国"}},
+	{"US", []string{"us", "sc"}, []string{"oregon", "iowa", "美国", "south carolina", "南卡"}},
+}
+
 func resolveSiteFlagCode() string {
-	candidates := []string{cfg.SubscribeHost, cfg.NodeDomain}
+	candidates := []string{cfg.SubscribeHost, cfg.NodeDomain, cfg.BrandName, cfg.ProfileTitle}
 	if len(cfg.Nodes) > 0 {
 		candidates = append(candidates, cfg.Nodes[0].Name)
 	}
 	joined := strings.ToLower(strings.Join(candidates, " "))
-	switch {
-	case strings.Contains(joined, "sg") || strings.Contains(joined, "新加坡") || strings.Contains(joined, "singapore"):
-		return "SG"
-	case strings.Contains(joined, "hk") || strings.Contains(joined, "香港") || strings.Contains(joined, "hong kong"):
-		return "HK"
-	case strings.Contains(joined, "jp") || strings.Contains(joined, "日本") || strings.Contains(joined, "tokyo") || strings.Contains(joined, "japan"):
-		return "JP"
-	case strings.Contains(joined, "hz") || strings.Contains(joined, "杭州") || strings.Contains(joined, "china") || strings.Contains(joined, "中国") || strings.Contains(joined, ", cn"):
-		return "CN"
-	case strings.Contains(joined, "us") || strings.Contains(joined, "oregon") || strings.Contains(joined, "iowa") || strings.Contains(joined, "美国"):
-		return "US"
-	default:
-		return defaultSiteFlagCode
+	for _, r := range siteRegions {
+		for _, tok := range r.tokens {
+			if hasRegionToken(joined, tok) {
+				return r.code
+			}
+		}
+		for _, p := range r.phrases {
+			if strings.Contains(joined, p) {
+				return r.code
+			}
+		}
 	}
+	return defaultSiteFlagCode
+}
+
+// hasRegionToken 要求 tok 前后是文本边界或非 ASCII 字母数字，避免 "plus" 命中 "us"。
+func hasRegionToken(text, tok string) bool {
+	for i := 0; ; {
+		j := strings.Index(text[i:], tok)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(tok)
+		if (start == 0 || !isASCIIAlnum(text[start-1])) && (end == len(text) || !isASCIIAlnum(text[end])) {
+			return true
+		}
+		i = start + 1
+	}
+}
+
+func isASCIIAlnum(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
 func siteFlagSVG(code string) string {
@@ -54,13 +85,16 @@ func brandFlagHTML() string {
 }
 
 func defaultRegionName() string {
+	if s := strings.TrimSpace(cfg.RegionName); s != "" {
+		return s
+	}
 	switch resolveSiteFlagCode() {
 	case "SG":
 		return "Singapore, SG"
 	case "HK":
 		return "Hong Kong, HK"
 	case "CN":
-		return "Hangzhou, CN"
+		return "China, CN"
 	case "US":
 		return "United States, US"
 	case "JP":

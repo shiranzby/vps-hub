@@ -73,6 +73,7 @@ out.update({
     "Tokens": tokens,
     "Nodes": nodes,
     "PublicListen": str(c.get("listen") or existing.get("PublicListen") or "127.0.0.1:9506"),
+    "https_port": int(c.get("https_port") or existing.get("https_port") or 443),
     "public_ipv4": ipv4,
     "public_ipv6": ipv6,
     "node_domain": str(c.get("node_domain") if "node_domain" in c else existing.get("node_domain", "")),
@@ -88,12 +89,24 @@ out.update({
 })
 
 # 仅在安装了对应可选插件时同步其联动参数，实现真正插件化脱钩
+if "sing-box" in enabled_plugins and sb:
+    if sb.get("mixed_port"):
+        out["mixed_port"] = int(sb.get("mixed_port"))
+    if sb.get("https_proxy_port"):
+        out["https_proxy_port"] = int(sb.get("https_proxy_port"))
+    if sb.get("mixed_user"):
+        out["proxy_username"] = str(sb.get("mixed_user"))
+    if sb.get("mixed_password"):
+        out["proxy_password"] = str(sb.get("mixed_password"))
+
 if "nps" in enabled_plugins:
-    out["nps_domain"] = str(nps_cfg.get("nps_domain") or c.get("nps_domain") or existing.get("nps_domain") or "")
+    out["nps_domain"] = str(nps_cfg.get("web_host") or nps_cfg.get("nps_domain") or nps_cfg.get("public_host") or c.get("nps_domain") or existing.get("nps_domain") or "")
     out["nps_bridge_port"] = int(nps_cfg.get("bridge_port") or c.get("nps_bridge_port") or existing.get("nps_bridge_port", 9502) or 9502)
 
 if "nas-index" in enabled_plugins:
-    out["nas_local_ip"] = str(nas_cfg.get("nas_local_ip") or c.get("nas_local_ip") or existing.get("nas_local_ip") or "192.168.1.100")
+    nas_ip = str(nas_cfg.get("nas_local_ip") or c.get("nas_local_ip") or existing.get("nas_local_ip") or "").strip()
+    if nas_ip:
+        out["nas_local_ip"] = nas_ip
     if nas_cfg.get("edit_token"):
         out["EditToken"] = str(nas_cfg.get("edit_token"))
 

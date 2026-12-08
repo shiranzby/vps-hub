@@ -1,0 +1,17 @@
+<div class="hub-card">
+  <div class="hub-card-hd">
+    <h3>当前 nftables 白名单与拦截统计</h3>
+    <button class="btn quiet sm" type="button" onclick="fwLoad()">刷新</button>
+  </div>
+  <pre class="hub-out" id="fw-out">正在读取…</pre>
+</div>
+<script>
+async function fwLoad(){
+  var el = document.getElementById("fw-out");
+  try {
+    var r = await window.vpsHub.action("firewall-web", "rules");
+    el.textContent = r.output || JSON.stringify(r.data, null, 2);
+  } catch(e){ el.textContent = "读取失败: " + e.message; }
+}
+fwLoad();
+</script>

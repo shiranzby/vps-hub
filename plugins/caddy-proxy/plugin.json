@@ -1,0 +1,14 @@
+{
+  "id": "caddy-proxy",
+  "name": "Caddy 自动 HTTPS 反向代理",
+  "category": "web",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "零证书运维的单二进制自动 HTTPS 反代引擎（可选替代 Nginx+certbot），直接从 vps.json 的 infra.domains 生成 Caddyfile",
+  "systemd_service": "caddy",
+  "backup_paths": ["/etc/caddy/Caddyfile"],
+  "config_schema": [
+    { "key": "acme_email", "label": "ACME 证书通知邮箱（可选）", "type": "string", "default": "" },
+    { "key": "https_port", "label": "HTTPS 端口", "type": "int", "default": 443, "required": true }
+  ]
+}

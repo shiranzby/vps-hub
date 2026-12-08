@@ -243,15 +243,15 @@ def main():
         state = load_json(sys.argv[2])
         plugins_dir = sys.argv[3]
         installed = list(state.get("installed", {}).keys())
-        # Sort: panel-core first, then service plugins, then web plugins
+        # Sort: subd-panel (single core) first, then service plugins, then web plugins
         def sort_key(pid):
-            if pid == "panel-core":
+            if pid == "subd-panel":
                 return (0, pid)
             mpath = os.path.join(plugins_dir, pid, "plugin.json")
             ptype = "service"
             if os.path.exists(mpath):
                 ptype = load_json(mpath).get("type", "service")
-            return (1 if ptype == "service" else 2, pid)
+            return (1 if ptype != "web" else 2, pid)
         for pid in sorted(installed, key=sort_key):
             print(pid)
 

@@ -298,23 +298,40 @@ def render_nginx_conf(state):
             "}",
             "",
         ]
+        https_ports = [int(p) for p in (infra.get("https_ports") or [443]) if 1 <= int(p) <= 65535] or [443]
         for rt in d.get("routes", []):
             rhost = (rt.get("host") or "").strip().lower()
             upstream = (rt.get("upstream") or "").strip()
-            if not rhost or not upstream:
+            static_root = (rt.get("root") or "").strip()
+            if not rhost or (not upstream and not static_root):
                 continue
-            if not upstream.startswith(("http://", "https://")):
-                upstream = "http://" + upstream
-            ws = rt.get("websocket", True)
+            rt_ports = [int(p) for p in (rt.get("https_ports") or https_ports) if 1 <= int(p) <= 65535] or https_ports
+            lines += ["server {"]
+            for hp in rt_ports:
+                lines += [
+                    f"    listen {hp} ssl http2;",
+                    f"    listen [::]:{hp} ssl http2;",
+                ]
             lines += [
-                "server {",
-                "    listen 443 ssl http2;",
-                "    listen [::]:443 ssl http2;",
                 f"    server_name {rhost};",
                 f"    ssl_certificate {cert_full};",
                 f"    ssl_certificate_key {cert_key};",
                 "    ssl_session_timeout 1d;",
                 "    ssl_protocols TLSv1.2 TLSv1.3;",
+            ]
+            if static_root:
+                lines += [
+                    f"    root {static_root};",
+                    "    index index.html;",
+                    "    location / { try_files $uri $uri/ =404; }",
+                    "}",
+                    "",
+                ]
+                continue
+            if not upstream.startswith(("http://", "https://")):
+                upstream = "http://" + upstream
+            ws = rt.get("websocket", True)
+            lines += [
                 "    location / {",
                 f"        proxy_pass {upstream};",
                 "        proxy_http_version 1.1;",
@@ -322,6 +339,8 @@ def render_nginx_conf(state):
                 "        proxy_set_header X-Real-IP $remote_addr;",
                 "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
                 "        proxy_set_header X-Forwarded-Proto https;",
+                "        proxy_redirect http://$host/ $scheme://$http_host/;",
+                "        proxy_redirect https://$host/ $scheme://$http_host/;",
             ]
             if ws:
                 lines += [

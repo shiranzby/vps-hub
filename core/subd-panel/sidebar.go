@@ -1,12 +1,10 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"html"
 	"net"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -143,15 +141,17 @@ func renderProxyLinksCard() string {
 	}
 
 	if hasProxyPorts {
+		mp := mixedProxyPort()
+		mpStr := strconv.Itoa(mp)
 		httpsPort := cfg.HTTPSProxyPort
 		host := directProxyHost()
 		auth := url.UserPassword(user, pass).String()
-		socksURI := fmt.Sprintf("socks5://%s@%s:9504", auth, host)
-		httpURI := fmt.Sprintf("http://%s@%s:9504", auth, host)
+		socksURI := fmt.Sprintf("socks5://%s@%s:%d", auth, host, mp)
+		httpURI := fmt.Sprintf("http://%s@%s:%d", auth, host, mp)
 
 		portRows := []struct{ cls, label, meta, uri string }{
-			{"proto-socks5", "SOCKS5", "端口 9504 · TCP/UDP", socksURI},
-			{"proto-http", "HTTP", "端口 9504 · HTTP / CONNECT", httpURI},
+			{"proto-socks5", "SOCKS5", "端口 " + mpStr + " · TCP/UDP", socksURI},
+			{"proto-http", "HTTP", "端口 " + mpStr + " · HTTP / CONNECT", httpURI},
 		}
 		if httpsPort > 0 {
 			httpsURI := fmt.Sprintf("https://%s@%s:%d", auth, host, httpsPort)
@@ -186,9 +186,10 @@ func renderProxyCredentialsCard() string {
 		return ""
 	}
 	host := directProxyHost()
-	portLabel := "9504"
+	mpStr := strconv.Itoa(mixedProxyPort())
+	portLabel := mpStr
 	if cfg.HTTPSProxyPort > 0 {
-		portLabel = "9504 / " + strconv.Itoa(cfg.HTTPSProxyPort)
+		portLabel = mpStr + " / " + strconv.Itoa(cfg.HTTPSProxyPort)
 	}
 	var b strings.Builder
 	b.WriteString(`<section class="sb-card" aria-label="代理凭据">`)
@@ -196,7 +197,7 @@ func renderProxyCredentialsCard() string {
 	b.WriteString(`<div class="cred-grid" style="padding-top:0;border-top:0">`)
 	creds := []struct{ k, v, cp string }{
 		{"服务器", host, host},
-		{"端口", portLabel, "9504"},
+		{"端口", portLabel, mpStr},
 		{"用户名", user, user},
 		{"密码", pass, pass},
 	}
@@ -265,16 +266,8 @@ func renderOutboundGuardCard() string {
 	if !pluginEnabled("outbound-guard") {
 		return ""
 	}
-	path := strings.TrimSpace(cfg.OutboundGuardStateFile)
-	if path == "" {
-		return ""
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	var st outboundGuardState
-	if json.Unmarshal(raw, &st) != nil || st.CapBytes <= 0 {
+	st, ok := readOutboundGuardState(outboundGuardStatePath())
+	if !ok {
 		return ""
 	}
 	const gib = 1024.0 * 1024.0 * 1024.0

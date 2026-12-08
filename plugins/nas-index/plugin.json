@@ -8,7 +8,7 @@
   "requires": ["subd-panel"],
   "backup_paths": ["/var/lib/nasidx"],
   "config_schema": [
-    { "key": "nas_local_ip", "label": "NAS 局域网地址（展示用）", "type": "string", "default": "192.168.1.100", "required": true },
+    { "key": "nas_local_ip", "label": "NAS 局域网地址（可选，留空自动从 NPS 读取）", "type": "string", "default": "", "required": false },
     { "key": "edit_token", "label": "NAS 服务列表独立编辑口令（可选，留空仅认面板登录态）", "type": "password", "default": "" }
   ]
 }

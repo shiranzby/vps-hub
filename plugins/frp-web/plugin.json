@@ -1,0 +1,16 @@
+{
+  "id": "frp-web",
+  "name": "FRP 隧道观测与客户端配置页",
+  "category": "tunnel",
+  "type": "web",
+  "version": "1.0.0",
+  "description": "实时查看 frps 在线代理列表并一键生成 frpc.toml 客户端配置",
+  "requires": ["subd-panel", "frp"],
+  "target_service": "frp",
+  "menu": { "group": "网络与隧道", "label": "FRP 穿透", "order": 35 },
+  "route": "/p/frp",
+  "ui": "ui/index.html",
+  "actions": {
+    "status": "actions/status.sh"
+  }
+}

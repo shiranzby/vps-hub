@@ -38,8 +38,16 @@ cmd_status() {
   python3 "$HELPER_PY" status "$STATE_FILE" "$HUB_DIR/plugins"
 }
 
+resolve_plugin_alias() {
+  case "$1" in
+    panel-core) echo "subd-panel" ;;
+    *) echo "$1" ;;
+  esac
+}
+
 install_one() {
-  local pid="$1"
+  local pid
+  pid="$(resolve_plugin_alias "$1")"
   plugin_exists "$pid" || die "插件不存在: $pid"
   local pdir
   pdir="$(plugin_dir "$pid")"
@@ -110,7 +118,9 @@ cmd_install() {
 cmd_remove() {
   require_state
   [[ $# -gt 0 ]] || die "用法: vpsctl remove <plugin-id> [...]"
-  for pid in "$@"; do
+  for raw_pid in "$@"; do
+    local pid
+    pid="$(resolve_plugin_alias "$raw_pid")"
     plugin_exists "$pid" || die "插件不存在: $pid"
     local pdir
     pdir="$(plugin_dir "$pid")"
@@ -217,6 +227,78 @@ cmd_infra() {
   esac
 }
 
+cmd_doctor() {
+  require_state
+  python3 - "$STATE_FILE" "$HUB_DIR" <<'PYEOF'
+import datetime, glob, json, os, shutil, subprocess, sys
+
+state = json.load(open(sys.argv[1], encoding="utf-8"))
+hub_dir = sys.argv[2]
+host = state.get("host", {})
+installed = state.get("installed", {})
+issues = []
+
+print("=== vps-hub Doctor 整机体检 ===")
+# 1. Memory & swap
+mem = {}
+if os.path.exists("/proc/meminfo"):
+    for line in open("/proc/meminfo"):
+        p = line.split()
+        if len(p) >= 2:
+            mem[p[0].rstrip(":")] = int(p[1]) // 1024
+    tot = mem.get("MemTotal", 0)
+    avail = mem.get("MemAvailable", mem.get("MemFree", 0))
+    print(f"[MEM]  可用 {avail} MiB / 总计 {tot} MiB (Swap 空闲 {mem.get('SwapFree',0)}/{mem.get('SwapTotal',0)} MiB)")
+    if tot > 0 and avail < max(48, int(tot * 0.12)):
+        issues.append(f"可用内存偏低: {avail}/{tot} MiB")
+
+# 2. Installed systemd services
+for pid in sorted(installed.keys()):
+    mp = os.path.join(hub_dir, "plugins", pid, "plugin.json")
+    if not os.path.isfile(mp):
+        continue
+    m = json.load(open(mp, encoding="utf-8"))
+    svcs = m.get("systemd_services") or ([m["systemd_service"]] if m.get("systemd_service") else [])
+    for s in svcs:
+        r = subprocess.run(["systemctl", "is-active", s], capture_output=True, text=True)
+        st = (r.stdout or r.stderr).strip() or "unknown"
+        mark = "OK" if st == "active" else "WARN"
+        print(f"[SVC]  {s:<24} {st} ({mark})")
+        if st != "active":
+            issues.append(f"服务未运行: {s} ({st})")
+
+# 3. Certificates expiry
+certs_dir = host.get("certs_dir") or "/etc/letsencrypt/live"
+if os.path.isdir(certs_dir):
+    for fp in sorted(glob.glob(os.path.join(certs_dir, "*", "fullchain.pem"))):
+        cname = os.path.basename(os.path.dirname(fp))
+        r = subprocess.run(["openssl", "x509", "-in", fp, "-noout", "-enddate"], capture_output=True, text=True)
+        end = r.stdout.strip().replace("notAfter=", "")
+        days = None
+        try:
+            dt = datetime.datetime.strptime(end, "%b %d %H:%M:%S %Y %Z")
+            days = (dt - datetime.datetime.utcnow()).days
+        except Exception:
+            pass
+        print(f"[CERT] {cname:<24} 到期: {end} (剩余 {days} 天)")
+        if days is not None and days < 15:
+            issues.append(f"证书临期: {cname} (仅剩 {days} 天)")
+
+# 4. Nginx syntax
+if shutil.which("nginx"):
+    r = subprocess.run(["nginx", "-t"], capture_output=True, text=True)
+    ok = r.returncode == 0
+    print(f"[NGX]  nginx -t -> {'OK' if ok else 'FAIL'}")
+    if not ok:
+        issues.append("nginx -t 校验失败")
+
+print(f"\n体检完成：共发现 {len(issues)} 项告警")
+for i in issues:
+    print("  !", i)
+sys.exit(1 if issues else 0)
+PYEOF
+}
+
 cmd_self_update() {
   [[ -d "$HUB_DIR/.git" ]] || die "$HUB_DIR 不是 git 仓库，无法 self-update"
   local branch
@@ -239,6 +321,7 @@ vpsctl — vps-hub 插件化 VPS 管理器
   vpsctl remove <id...>                        卸载插件（自动联动卸载配套 -web 插件）
   vpsctl apply [--all | <id...>]               按 /etc/vps-hub/vps.json 同步底层服务配置
   vpsctl infra <check|dns|cert|nginx|sync>     同步域名 DNS、HTTPS 证书与 Nginx 反向代理
+  vpsctl doctor                                整机体检（内存、服务状态、证书剩余天数、Nginx 校验）
   vpsctl config get [plugin-id]                读取声明式配置（全量或单插件）
   vpsctl config set <plugin-id|host> <k> <v>   修改配置并立即应用同步
   vpsctl export [output.tar.gz]                打包 vps.json 与各插件声明的备份数据
@@ -256,6 +339,7 @@ case "$cmd" in
   remove|rm)   cmd_remove "$@" ;;
   apply)       cmd_apply "$@" ;;
   infra)       cmd_infra "$@" ;;
+  doctor)      cmd_doctor "$@" ;;
   config)      cmd_config "$@" ;;
   export)      cmd_export "$@" ;;
   restore)     cmd_restore "$@" ;;

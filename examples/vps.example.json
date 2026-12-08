@@ -50,7 +50,7 @@
     ]
   },
   "installed": {
-    "panel-core": {
+    "subd-panel": {
       "version": "1.0.0",
       "type": "core",
       "enabled": true,

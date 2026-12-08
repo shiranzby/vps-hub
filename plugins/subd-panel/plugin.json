@@ -1,10 +1,10 @@
 {
   "id": "subd-panel",
-  "name": "链路看板核心面板 (subd)",
+  "name": "统一 Web 面板与链路看板底座 (subd-panel)",
   "category": "core",
-  "type": "service",
-  "version": "1.1.0",
-  "description": "瑞士极简双列链路看板底座（CPU/内存/磁盘/月流量、各地延迟地图、多格式订阅与账号设置）；内网穿透/NAS 索引/带宽测速/代理统计二级导航均按已装插件动态挂载",
+  "type": "core",
+  "version": "2.0.0",
+  "description": "vps-hub 唯一统一 Go 单二进制面板底座：瑞士极简链路看板、多格式订阅、动态挂载全部 *-web 插件与声明式配置中心 (/hub)、整机导出迁移",
   "systemd_service": "subd",
   "backup_paths": ["/etc/subd"],
   "config_schema": [
@@ -12,6 +12,7 @@
     { "key": "brand_name", "label": "面板品牌名称（如 SG-VPS / US-VPS）", "type": "string", "default": "VPS-Panel", "required": true },
     { "key": "profile_title", "label": "订阅客户端显示标题（如 🇸🇬 | 新加坡，留空回退品牌名）", "type": "string", "default": "" },
     { "key": "subscribe_host", "label": "主面板/订阅域名", "type": "string", "default": "", "help": "留空默认取 host.domain" },
+    { "key": "https_port", "label": "公网 HTTPS 入口端口", "type": "int", "default": 443, "help": "443 时链接省略端口；高位端口场景如 18443 将自动拼接" },
     { "key": "node_domain", "label": "节点域名（可选，留空用 IP）", "type": "string", "default": "" },
     { "key": "admin_user", "label": "管理员账号", "type": "string", "default": "admin", "required": true },
     { "key": "admin_password", "label": "管理员密码", "type": "password", "default": "", "help": "留空安装时自动生成随机密码" },

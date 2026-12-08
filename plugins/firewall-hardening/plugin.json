@@ -1,0 +1,17 @@
+{
+  "id": "firewall-hardening",
+  "name": "防火墙自动白名单与安全加固",
+  "category": "security",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "自动读取 vps.json 全部已装插件声明端口生成最小放行 nftables 规则（始终强制保留 SSH 端口防失联），支持可选 SSH 密钥加固",
+  "web_plugin": "firewall-web",
+  "backup_paths": ["/etc/nftables.d/vps-hub.nft"],
+  "config_schema": [
+    { "key": "ssh_port", "label": "SSH 端口（强制放行防失联）", "type": "int", "default": 22, "required": true },
+    { "key": "allow_http_https", "label": "放行 80 / 443 Web 端口", "type": "bool", "default": true },
+    { "key": "extra_tcp_ports", "label": "额外放行 TCP 端口（逗号分隔）", "type": "string", "default": "" },
+    { "key": "extra_udp_ports", "label": "额外放行 UDP 端口（逗号分隔）", "type": "string", "default": "" },
+    { "key": "disable_ssh_password", "label": "禁用 SSH 密码登录（仅在已配好公钥时开启）", "type": "bool", "default": false }
+  ]
+}

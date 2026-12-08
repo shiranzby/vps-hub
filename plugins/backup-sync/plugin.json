@@ -1,0 +1,19 @@
+{
+  "id": "backup-sync",
+  "name": "加密异地自动备份 (WebDAV / S3 / R2)",
+  "category": "ops",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "零常驻内存定时备份：周期执行 vpsctl export，可选 AES-256 加密后推送至 WebDAV / S3 / R2 并自动滚动清理本地旧包",
+  "systemd_service": "vps-hub-backup.timer",
+  "backup_paths": ["/etc/vps-hub/backup-sync.env"],
+  "config_schema": [
+    { "key": "schedule", "label": "systemd 定时表达式 (OnCalendar)", "type": "string", "default": "daily", "required": true, "help": "如 daily / weekly / *-*-* 03:30:00" },
+    { "key": "provider", "label": "远端同步方式", "type": "select", "default": "local", "options": ["local", "webdav", "rclone"], "required": true },
+    { "key": "remote_url", "label": "WebDAV 目录 URL 或 rclone 目标路径", "type": "string", "default": "", "help": "WebDAV 如 https://dav.example/backups/ ；rclone 如 r2:my-bucket/vps" },
+    { "key": "remote_user", "label": "WebDAV 用户名（可选）", "type": "string", "default": "" },
+    { "key": "remote_password", "label": "WebDAV 密码/应用专用密码（可选）", "type": "password", "default": "" },
+    { "key": "encrypt_passphrase", "label": "AES-256 加密口令（留空不加密）", "type": "password", "default": "" },
+    { "key": "keep_local", "label": "本地保留备份份数", "type": "int", "default": 5, "required": true }
+  ]
+}

@@ -5,7 +5,7 @@
   "type": "web",
   "version": "1.0.0",
   "description": "查看探针上报日志与运行状态，在线修改上报面板地址与密钥",
-  "requires": ["panel-core", "shypanel-agent"],
+  "requires": ["subd-panel", "shypanel-agent"],
   "target_service": "shypanel-agent",
   "menu": { "group": "监控与测速", "label": "探针监控", "order": 50 },
   "route": "/p/shypanel-agent",

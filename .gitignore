@@ -1,5 +1,5 @@
-bin/vps-hub-panel
-core/panel-core/vps-hub-panel
+bin/subd
+core/subd-panel/subd
 *.tar.gz
 *.bak
 *.tmp

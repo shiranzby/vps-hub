@@ -10,6 +10,7 @@
   "backup_paths": ["/opt/rustdesk/id_ed25519", "/opt/rustdesk/id_ed25519.pub"],
   "config_schema": [
     { "key": "relay_host", "label": "对外中继地址（域名或 IP，留空用主机域名/IPv4）", "type": "string", "default": "" },
+    { "key": "relay_port", "label": "中继端口 (hbbr)", "type": "int", "default": 21117, "required": true },
     { "key": "key_only", "label": "仅允许持有公钥的客户端连接 (-k _)", "type": "bool", "default": true },
     { "key": "always_use_relay", "label": "强制走中继服务器 (ALWAYS_USE_RELAY=Y)", "type": "bool", "default": true }
   ]

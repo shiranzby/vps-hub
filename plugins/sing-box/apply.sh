@@ -22,20 +22,29 @@ for raw in [
 ]:
     for item in str(raw or "").replace(";", ",").split(","):
         dom = item.strip().lower().rstrip(".")
-        if dom and dom != "example.com" and dom not in loopback_set:
+        if dom and dom not in loopback_set:
             loopback_set.append(dom)
+
+loopback_ports = [80, 443]
+for p in [subd_cfg.get("https_port")] + list(st.get("infra", {}).get("https_ports") or []):
+    try:
+        pi = int(p or 0)
+        if 1 <= pi <= 65535 and pi not in loopback_ports:
+            loopback_ports.append(pi)
+    except Exception:
+        pass
 
 rules = [{"action": "sniff"}]
 if loopback_set:
     rules.append({
         "domain": loopback_set,
-        "port": [80, 443],
+        "port": loopback_ports,
         "action": "route-options",
         "override_address": "127.0.0.1",
     })
     rules.append({
         "domain": loopback_set,
-        "port": [80, 443],
+        "port": loopback_ports,
         "outbound": "direct",
     })
 rules.append({"ip_is_private": True, "outbound": "direct"})

@@ -11,7 +11,7 @@
 1. **底座 + 双层插件解耦**
    - **纯服务脚本插件**（`plugins/<id>/`）：可独立安装运行，不强绑任何前端面板（适合 512MB 级小内存 VPS）。
    - **配套前端管理页插件**（`plugins/<id>-web/`）：安装脚本时加 `--with-web` 可顺带安装，自动热挂载到面板侧边栏，无需重新编译面板。
-   - **Web 管理面板底座**（`panel-core`）：零外部依赖 Go 单二进制（~6MB，低内存占用），自动发现所有已装 `*-web` 插件与 `config_schema`。
+   - **唯一统一面板底座**（`subd-panel`）：零外部依赖 Go 单二进制，将瑞士极简双列链路看板（CPU/内存/磁盘/流量、延迟地图、多格式订阅、NPS/NAS 管理）与 `/hub` 声明式插件中心（自动发现全部 `*-web` 插件、按 `config_schema` 双向同步 `vps.json`、整机导出迁移）合二为一，彻底消除双面板分裂。
 2. **单一真相源（`/etc/vps-hub/vps.json`）双向严格同步**
    - **文件 → 服务 → 前端**：直接编辑 `/etc/vps-hub/vps.json` 或执行 `vpsctl config set`，运行 `vpsctl apply` 即同步到底层服务，前端页面实时读取最新值。
    - **前端 → 文件 → 服务**：在面板修改任意配置点击「保存并应用生效」，后端先按 `config_schema` 校验并原子写回 `/etc/vps-hub/vps.json`（自动保留最近 20 份历史备份），再执行该插件 `apply.sh` 生效。
@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/shiranzby/vps-hub/main/install.sh |
 ### 2. 非交互指定插件安装（适合自动化与 AI 部署）
 ```bash
 curl -fsSL https://raw.githubusercontent.com/shiranzby/vps-hub/main/install.sh | bash -s -- \
-  --plugins panel-core,sing-box,sing-box-web,nps,nps-web,easytier,easytier-web,shypanel-agent,shypanel-agent-web
+  --plugins subd-panel,sing-box,sing-box-web,nps,nps-web,easytier,easytier-web,static-site,firewall-hardening,swap-zram-tuner,backup-sync,notify-bot
 ```
 
 ### 3. 私有仓库拉取（可选 Token）
@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/shiranzby/vps-hub/main/install.sh |
 直接把本仓库地址发给 AI，并按需求描述即可：
 
 > 「按 `https://github.com/shiranzby/vps-hub` 的 `AGENTS.md` 帮我部署这台 VPS：
-> - 安装 `panel-core`（监听 `127.0.0.1:9506`，密码设 `xxxx`）
+> - 安装 `subd-panel`（唯一面板底座，监听 `127.0.0.1:9506`，密码设 `xxxx`）
 > - 安装 `sing-box` + `sing-box-web`（VLESS Reality 放 `8443`，Hysteria2 放 `9501`）
 > - 安装 `nps` + `nps-web`（KCP 桥接 `9502`，管理端 `9402`，HTTP 汇聚 `9403`）
 > - 安装 `easytier` + `easytier-web`（端口 `11010`，关闭 KCP 代理）
@@ -77,10 +77,16 @@ curl -fsSL https://raw.githubusercontent.com/shiranzby/vps-hub/main/install.sh |
 
 | 服务插件 | 配套 `-web` 插件 | 默认端口 / 协议 | 关键可配置参数（`vpsctl config set`） | 备份路径（`backup_paths`） |
 |---|---|---|---|---|
-| `panel-core` | （底座本身） | `127.0.0.1:9506` TCP | `listen`, `admin_user`, `admin_password`, `session_secret` | `/etc/vps-hub/vps.json` |
-| `subd-panel` | （链路看板底座） | `127.0.0.1:9506` TCP | `listen`, `brand_name`, `profile_title`, `subscribe_host`, `traffic_gb`, `expire_date` | `/etc/subd` |
+| `subd-panel` | （唯一统一底座 + `/hub`） | `127.0.0.1:9506` TCP | `listen`, `brand_name`, `profile_title`, `subscribe_host`, `https_port`, `traffic_gb`, `expire_date` | `/etc/subd`, `/etc/vps-hub/vps.json` |
 | `sing-box` | `sing-box-web` | `443` TCP (VLESS)<br>`9501` UDP (Hy2) | `vless_port`, `hy2_port`, `node_name`, `node_host`, `sni`, `loopback_domains`, `dns_server` | `/etc/sing-box` |
 | `nps` | `nps-web` | `9502` UDP/TCP (桥接)<br>`127.0.0.1:9402` (管理)<br>`127.0.0.1:9403` (汇聚) | `bridge_type` (`kcp`/`tcp`), `bridge_port`, `http_proxy_port`, `web_port`, `web_username`, `web_password`, `disconnect_timeout` | `/opt/nps/conf` |
+| `frp` | `frp-web` | `7000` TCP/KCP<br>`7001` QUIC<br>`127.0.0.1:7500` (管理) | `bind_port`, `kcp_bind_port`, `quic_bind_port`, `vhost_http_port`, `dashboard_port`, `auth_token` | `/etc/frp/frps.toml` |
+| `static-site` | `static-site-web` | `0 MB` 常驻（Nginx 托管） | `domain`, `include_www`, `site_title`, `icp_number`, `mps_number`, `web_root`, `https_ports` | `/etc/nginx/sites-available/vps-hub-static.conf` |
+| `caddy-proxy` | — | `80 / 443`（自动 HTTPS） | `acme_email`, `https_port`（可选替代 Nginx + certbot） | `/etc/caddy/Caddyfile` |
+| `firewall-hardening` | `firewall-web` | `nftables` 内核级 | `ssh_port`, `allow_http_https`, `extra_tcp_ports`, `extra_udp_ports`, `disable_ssh_password` | `/etc/nftables.d/vps-hub.nft` |
+| `swap-zram-tuner` | — | `0 MB` 常驻（一次性调优） | `enable_zram`, `zram_percent`, `zram_algo`, `swappiness`, `enable_bbr`, `udp_buf_mb` | `/etc/sysctl.d/99-vps-hub-tuner.conf` |
+| `backup-sync` | — | `0 MB` 常驻（systemd timer） | `schedule`, `provider` (`local`/`webdav`/`rclone`), `remote_url`, `encrypt_passphrase`, `keep_local` | `/etc/vps-hub/backup-sync.env` |
+| `notify-bot` | — | `0 MB` 常驻（告警通知） | `channel` (`telegram`/`wecom`/`bark`/`webhook`), `bot_token`, `chat_id`, `webhook_url`, `check_schedule` | `/usr/local/bin/vps-hub-notify` |
 | `nas-index` | （挂载至 `subd-panel`） | 无独立监听 | `nas_local_ip`, `edit_token`（安装后侧边栏才出现 `/nas` 并注入订阅回源规则） | `/var/lib/nasidx` |
 | `agent-stats` | （挂载至 `subd-panel`） | 无独立监听 | 无（安装后侧边栏才出现 `/agent` 代理访问统计） | `/var/lib/agentstats` |
 | `easytier` | `easytier-web` | `11010` TCP/UDP<br>`11012` TCP (WS) | `hostname`, `ipv4`, `network_name`, `network_secret`, `port`, `ws_port`, `enable_kcp_proxy`, `relay_all_peer_rpc` | `/opt/easytier/config.toml` |
@@ -178,5 +184,5 @@ vpsctl self-update                           # 拉取仓库最新版本
    - `apply.sh`：仅从 `/etc/vps-hub/vps.json` 读取配置并幂等渲染服务配置、热重载/重启服务。
    - `uninstall.sh`：移除 systemd 服务（保留数据目录便于误操作恢复）。
 3. **配套前端插件（`<id>-web`）**需包含：
-   - `plugin.json`：声明 `type: "web"`, `requires: ["panel-core", "<id>"]`, `target_service: "<id>"`, `menu`, `ui: "ui/index.html"`, `actions: { ... }`。
-   - `ui/index.html`：轻量 HTML/JS 片段，通过 `window.vpsHub.action('<id>-web', '<action>', payload)` 调用白名单脚本；下方声明式配置表单由 `panel-core` 自动根据 `target_service` 的 `config_schema` 渲染并双向同步。
+   - `plugin.json`：声明 `type: "web"`, `requires: ["subd-panel", "<id>"]`, `target_service: "<id>"`, `menu`, `ui: "ui/index.html"`, `actions: { ... }`。
+   - `ui/index.html`：轻量 HTML/JS 片段，通过 `window.vpsHub.action('<id>-web', '<action>', payload)` 调用白名单脚本；下方声明式配置表单由统一底座 `subd-panel` 插件中心 (`/hub`) 自动根据 `target_service` 的 `config_schema` 渲染并双向同步。

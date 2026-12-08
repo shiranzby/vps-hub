@@ -1,0 +1,17 @@
+<div class="hub-card">
+  <div class="hub-card-hd">
+    <h3>纯静态站点实时状态</h3>
+    <button class="btn quiet sm" type="button" onclick="ssLoad()">刷新</button>
+  </div>
+  <pre class="hub-out" id="ss-out">正在读取…</pre>
+</div>
+<script>
+async function ssLoad(){
+  var el = document.getElementById("ss-out");
+  try {
+    var r = await window.vpsHub.action("static-site-web", "status");
+    el.textContent = JSON.stringify(r.data || r.output, null, 2);
+  } catch(e){ el.textContent = "读取失败: " + e.message; }
+}
+ssLoad();
+</script>

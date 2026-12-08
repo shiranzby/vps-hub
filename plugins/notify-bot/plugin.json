@@ -1,0 +1,17 @@
+{
+  "id": "notify-bot",
+  "name": "轻量告警通知 (Telegram / 企微 / Bark)",
+  "category": "ops",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "零常驻内存告警插件：支持 Telegram / 企业微信 Webhook / Bark，结合 vpsctl doctor 定时巡检并在发现服务掉线、内存告急或证书临期时自动推送告警",
+  "systemd_service": "vps-hub-doctor-notify.timer",
+  "backup_paths": ["/usr/local/bin/vps-hub-notify"],
+  "config_schema": [
+    { "key": "channel", "label": "通知通道", "type": "select", "default": "telegram", "options": ["telegram", "wecom", "bark", "webhook"], "required": true },
+    { "key": "bot_token", "label": "Telegram Bot Token（Telegram 通道填）", "type": "password", "default": "" },
+    { "key": "chat_id", "label": "Telegram Chat ID（Telegram 通道填）", "type": "string", "default": "" },
+    { "key": "webhook_url", "label": "企微 Webhook / Bark URL / 自定义 Webhook", "type": "password", "default": "" },
+    { "key": "check_schedule", "label": "定时体检表达式 (OnCalendar，留空关闭)", "type": "string", "default": "*-*-* 09:00:00" }
+  ]
+}

@@ -5,7 +5,7 @@
   "type": "web",
   "version": "1.1.0",
   "description": "完整管理 NPS 客户端（vkey）、域名隧道、TCP/UDP 端口转发（零中断热更新），并一键生成 NAS/Linux/Docker/Windows 的 NPC 接入与迁移配置",
-  "requires": ["panel-core", "nps"],
+  "requires": ["subd-panel", "nps"],
   "target_service": "nps",
   "menu": { "group": "内网穿透", "label": "NPS / NPC", "order": 20 },
   "route": "/p/nps",

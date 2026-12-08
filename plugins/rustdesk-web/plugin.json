@@ -5,7 +5,7 @@
   "type": "web",
   "version": "1.0.0",
   "description": "展示 RustDesk ID/中继地址与服务器公钥，支持一键复制客户端配置",
-  "requires": ["panel-core", "rustdesk"],
+  "requires": ["subd-panel", "rustdesk"],
   "target_service": "rustdesk",
   "menu": { "group": "组网与远程", "label": "RustDesk 中继", "order": 35 },
   "route": "/p/rustdesk",

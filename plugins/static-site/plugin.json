@@ -1,0 +1,21 @@
+{
+  "id": "static-site",
+  "name": "纯静态站点与备案页托管",
+  "category": "web",
+  "type": "service",
+  "version": "1.0.0",
+  "description": "零额外内存占用纯静态个人随笔站生成器（由 Nginx 直接托管，自动悬挂首页底部中央 ICP/公安备案号链接，与子域反代彻底隔离）",
+  "web_plugin": "static-site-web",
+  "backup_paths": ["/etc/nginx/sites-available/vps-hub-static.conf"],
+  "config_schema": [
+    { "key": "domain", "label": "主站域名", "type": "string", "default": "", "required": true, "help": "例如 yourdomain.cn" },
+    { "key": "include_www", "label": "同时绑定 www 子域", "type": "bool", "default": true },
+    { "key": "site_title", "label": "网站名称", "type": "string", "default": "晴川随笔录", "required": true },
+    { "key": "subtitle", "label": "副标题", "type": "string", "default": "四季物候 · 读书札记" },
+    { "key": "icp_number", "label": "ICP 备案号（可选）", "type": "string", "default": "", "help": "如 浙ICP备XXXXXXXX号-1，将自动居中显示于页脚并链接至工信部" },
+    { "key": "mps_number", "label": "公安联网备案号（可选）", "type": "string", "default": "" },
+    { "key": "web_root", "label": "静态文件目录", "type": "string", "default": "/var/www/vps-hub-static", "required": true },
+    { "key": "https_ports", "label": "HTTPS 监听端口（逗号分隔）", "type": "string", "default": "443", "help": "默认 443，可填 443,18443" },
+    { "key": "cert_name", "label": "证书目录名（可选，留空自动按 SAN 匹配）", "type": "string", "default": "" }
+  ]
+}

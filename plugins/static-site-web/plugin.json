@@ -1,0 +1,16 @@
+{
+  "id": "static-site-web",
+  "name": "静态站点与备案页管理",
+  "category": "web",
+  "type": "web",
+  "version": "1.0.0",
+  "description": "查看纯静态站点状态与备案号配置，一键重新生成页面并重载 Nginx",
+  "requires": ["subd-panel", "static-site"],
+  "target_service": "static-site",
+  "menu": { "group": "服务管理", "label": "静态站 / 备案页", "order": 75 },
+  "route": "/p/static-site",
+  "ui": "ui/index.html",
+  "actions": {
+    "status": "actions/status.sh"
+  }
+}

@@ -5,7 +5,7 @@
   "type": "web",
   "version": "1.0.0",
   "description": "可视化编辑节点参数、自动生成 VLESS Reality 与 Hysteria2 节点链接",
-  "requires": ["panel-core", "sing-box"],
+  "requires": ["subd-panel", "sing-box"],
   "target_service": "sing-box",
   "menu": { "group": "代理与订阅", "label": "sing-box 代理", "order": 10 },
   "route": "/p/sing-box",

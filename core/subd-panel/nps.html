@@ -18,7 +18,7 @@
   <section class="section first">
     <div class="section-head">
       <h2>面板入口</h2>
-      <span class="h-sub">HTTPS 域名入口，无需输入端口</span>
+      <span class="h-sub">HTTPS 域名入口（端口 {{HTTPS_PORT_LABEL}}）</span>
     </div>
     <div class="links" style="align-items:center">
       <a class="btn" href="https://{{NPS_DOMAIN}}">打开 nps 面板（推荐）</a>
@@ -32,16 +32,16 @@
     </div>
     <div class="tbl-wrap" tabindex="0" aria-label="服务端连接地址，可横向滚动"><table class="tbl nps-service-table">
       <tr><th>服务</th><th>连接地址</th><th>访问方式与状态</th></tr>
-      <tr><td>VPS 公网 IPv4</td><td class="mono">{{PUB_IPV4}}</td><td>独立公网 IPv4 · nginx 80 / 443 · SSH</td></tr>
-      <tr><td>VPS 公网 IPv6</td><td class="mono">{{PUB_IPV6}}</td><td>公网 IPv6 · nginx 80 / 443</td></tr>
+      <tr><td>VPS 公网 IPv4</td><td class="mono">{{PUB_IPV4}}</td><td>独立公网 IPv4 · nginx {{HTTPS_PORT_LABEL}} · SSH</td></tr>
+      <tr><td>VPS 公网 IPv6</td><td class="mono">{{PUB_IPV6}}</td><td>公网 IPv6 · nginx {{HTTPS_PORT_LABEL}}</td></tr>
       <tr><td>NAS 客户端接入（KCP）</td><td class="mono">{{PUB_IPV4}}:{{NPS_BRIDGE_PORT}} / UDP</td><td>{{S_NPS}} · NAS 使用 IPv4 建立隧道</td></tr>
-      <tr><td>NPS 管理面板（内部）</td><td class="mono">127.0.0.1:9402</td><td><span class="tag">仅 VPS 本机监听</span></td></tr>
-      <tr><td>NPS 管理面板（外网入口）</td><td><a href="https://{{NPS_DOMAIN}}">https://{{NPS_DOMAIN}}</a></td><td><span class="tag ok nps-external">外网域名入口</span> · 回源面板 9402</td></tr>
+      <tr><td>NPS 管理面板（内部）</td><td class="mono">{{NPS_WEB_ADDR}}</td><td><span class="tag">仅 VPS 本机监听</span></td></tr>
+      <tr><td>NPS 管理面板（外网入口）</td><td><a href="https://{{NPS_DOMAIN}}">https://{{NPS_DOMAIN}}</a></td><td><span class="tag ok nps-external">外网域名入口</span> · 回源面板 {{NPS_WEB_PORT}}</td></tr>
     </table></div>
     <p class="h-sub" style="margin-top:var(--s3)">
-      nps 的客户端 bridge 使用 KCP / UDP 9502；NAS 主动通过 IPv4 建立连接。
-      管理端 9402 与 HTTP 汇聚端 9403 只监听本机。公网 nginx 同时监听 IPv4 / IPv6 的 80 / 443，
-      按域名分别转发管理面板、NAS 服务和 9506 订阅服务。
+      nps 的客户端 bridge 使用 KCP / UDP {{NPS_BRIDGE_PORT}}；NAS 主动通过 IPv4 建立连接。
+      管理端 {{NPS_WEB_PORT}} 与 HTTP 汇聚端 {{NPS_HTTP_PORT}} 只监听本机。公网 nginx 监听 {{HTTPS_PORT_LABEL}}，
+      按域名分别转发管理面板、NAS 服务和 {{SUBD_PORT}} 订阅服务。
     </p>
   </section>
 
@@ -56,12 +56,12 @@
       <thead><tr><th>服务</th><th>公网 HTTPS 入口</th><th>NAS 本机目标</th></tr></thead>
       <tbody id="nps-live-tunnel-rows"><tr><td colspan="3">正在读取 NPS 隧道…</td></tr></tbody>
     </table></div>
-    <p class="h-sub" style="margin-top:var(--s3)">公网 IPv4 / IPv6 → nginx 443 → nps HTTP 汇聚 9403 → NAS 的 IPv4 KCP 隧道 → 对应应用；NAS 无需公网 IPv6。</p>
+    <p class="h-sub" style="margin-top:var(--s3)">公网 IPv4 / IPv6 → nginx {{HTTPS_PORT_LABEL}} → nps HTTP 汇聚 {{NPS_HTTP_PORT}} → NAS 的 IPv4 KCP 隧道 → 对应应用；NAS 无需公网 IPv6。</p>
   </section>
 
   <section class="section">
     <div class="section-head"><h2>NAS 隧道配置</h2><span class="h-sub">在此修改后同步 NPS 与 nginx</span></div>
-    <div class="note nps-tunnel-note">支持 {{PRIMARY_DOMAIN}} 和 example.net 下的域名，推荐使用 {{PRIMARY_DOMAIN}}。保存会同步域名解析、HTTPS 证书、Nginx 分流、NAS 服务索引与订阅规则，并重启 NPS，触发 NPC 自动重连；恢复后请刷新页面，并在代理客户端更新订阅。也可点击「重启 NPS」单独发起重连。</div>
+    <div class="note nps-tunnel-note">支持本机已配置的泛域名与子域名（当前：<span class="mono">{{NPS_ALLOWED_DOMAINS}}</span>）。保存会自动检测 Cloudflare DNS、验证或签发 HTTPS 证书、校验 Nginx 分流并热更新 NPS 隧道（不中断 KCP 连接）；若需手动重连 NPC，可点击上方「重启 NPS」。</div>
     <div class="tbl-wrap" tabindex="0" aria-label="NAS 隧道配置，可横向滚动">
       <table class="tbl nps-tunnel-table">
         <thead><tr><th>ID</th><th>公网域名</th><th>目标地址</th><th>协议</th><th>路径</th><th>备注</th><th>状态</th><th>客户端</th><th>操作</th></tr></thead>
@@ -86,7 +86,7 @@
       <tr><td>典型映射</td><td class="mono">请从下方实时表选择未占用端口</td></tr>
     </table></div>
     <p class="h-sub" style="margin-top:var(--s3)">
-      本机反向代理将 <span class="mono">*.{{PRIMARY_DOMAIN}}</span> 和 <span class="mono">*.example.net</span> 下已保存的服务域名指向对应内网端口，
+      本机反向代理将已配置域名（<span class="mono">{{NPS_ALLOWED_DOMAINS}}</span>）指向对应内网端口，
       已配置服务见 <a href="/nas">NAS 服务索引</a>。
     </p>
   </section>
@@ -154,6 +154,12 @@
     });
     renderLive();
   }
+  var httpsPort = 443;
+  function hostWithPort(host) {
+    var h = String(host || "");
+    if (!h) return "";
+    return (httpsPort && httpsPort !== 443) ? (h + ":" + httpsPort) : h;
+  }
   function renderLive() {
     if (!liveRows) return;
     liveRows.innerHTML = "";
@@ -162,11 +168,12 @@
       return;
     }
     tunnels.forEach(function (tunnel) {
-      var href = "https://" + String(tunnel.host || "");
+      var hp = hostWithPort(tunnel.host);
+      var href = "https://" + hp;
       var tr = document.createElement("tr");
       tr.innerHTML =
         '<td>' + esc(tunnel.remark || tunnel.host) + '</td>' +
-        '<td><a href="' + esc(href) + '">' + esc(tunnel.host) + '</a></td>' +
+        '<td><a href="' + esc(href) + '">' + esc(hp) + '</a></td>' +
         '<td class="mono">' + esc(tunnel.target) + '</td>';
       liveRows.appendChild(tr);
     });
@@ -176,6 +183,7 @@
     fetch(endpoint.pathname + endpoint.search, { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (data) {
+        if (data && data.https_port) httpsPort = Number(data.https_port) || 443;
         tunnels = (data && data.tunnels) || [];
         render();
         status.textContent = "已读取 " + tunnels.length + " 条";
@@ -208,10 +216,10 @@
         });
       })
       .then(function (data) {
+        if (data && data.https_port) httpsPort = Number(data.https_port) || 443;
         tunnels = data.tunnels || [];
         render();
-        status.textContent = "保存成功；已发起 NPS 重连请求，NPC 将自动重连，请稍后刷新页面";
-        scheduleTunnelRefresh();
+        status.textContent = "保存成功，已热更新生效（未中断 NPC 连接）";
       })
       .catch(function (e) {
         status.className = "h-sub nps-tunnel-error";

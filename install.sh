@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/OWNER/vps-hub/main/install.sh | bash
 #
 # 支持非交互参数：
-#   curl -fsSL .../install.sh | bash -s -- --plugins panel-core,sing-box,sing-box-web,nps,nps-web
+#   curl -fsSL .../install.sh | bash -s -- --plugins subd-panel,sing-box,sing-box-web,nps,nps-web
 #   curl -fsSL .../install.sh | bash -s -- --restore /root/vps-hub-backup.tar.gz
 #   VPS_HUB_REPO="https://github.com/OWNER/vps-hub.git" VPS_HUB_TOKEN="ghp_xxx" bash install.sh
 # ============================================================================
@@ -161,7 +161,7 @@ interactive_menu() {
   "$BIN_LINK" list
   echo ""
   echo "提示："
-  echo "  - 输入插件 ID（逗号或空格分隔），如: panel-core sing-box nps easytier"
+  echo "  - 输入插件 ID（逗号或空格分隔），如: subd-panel sing-box nps easytier"
   echo "  - 加上 --with-web 可自动附带安装配套的 <插件名>-web 管理页"
   echo "  - 直接回车跳过，后续随时运行 vpsctl install <插件名> [--with-web]"
   echo ""
