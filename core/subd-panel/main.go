@@ -3412,10 +3412,66 @@ func speedPageHandler(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, rep.Replace(speedPageHTML()))
 }
 
+var (
+	buildCommit = "dev"
+	buildTime   = "unknown"
+)
+
+func parseCLIArgs(args []string) (cfgPath string, showVersion bool, err error) {
+	cfgPath = "/etc/subd/config.json"
+	cfgSet := false
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--version" || arg == "-version" || arg == "-V":
+			showVersion = true
+		case arg == "-config" || arg == "--config":
+			if i+1 >= len(args) {
+				return "", false, fmt.Errorf("missing value for %s", arg)
+			}
+			val := strings.TrimSpace(args[i+1])
+			if val == "" || strings.HasPrefix(val, "-") {
+				return "", false, fmt.Errorf("missing value for %s", arg)
+			}
+			if cfgSet {
+				return "", false, fmt.Errorf("duplicate config path: %s", val)
+			}
+			cfgPath = val
+			cfgSet = true
+			i++
+		case strings.HasPrefix(arg, "-config=") || strings.HasPrefix(arg, "--config="):
+			parts := strings.SplitN(arg, "=", 2)
+			val := strings.TrimSpace(parts[1])
+			if val == "" {
+				return "", false, fmt.Errorf("missing value for %s", parts[0])
+			}
+			if cfgSet {
+				return "", false, fmt.Errorf("duplicate config path: %s", val)
+			}
+			cfgPath = val
+			cfgSet = true
+		case strings.HasPrefix(arg, "-"):
+			return "", false, fmt.Errorf("unknown flag: %s", arg)
+		default:
+			if cfgSet {
+				return "", false, fmt.Errorf("unexpected argument: %s", arg)
+			}
+			cfgPath = arg
+			cfgSet = true
+		}
+	}
+	return cfgPath, showVersion, nil
+}
+
 func main() {
-	cfgPath := "/etc/subd/config.json"
-	if len(os.Args) > 1 {
-		cfgPath = os.Args[1]
+	cfgPath, showVersion, err := parseCLIArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "subd: %v\n", err)
+		os.Exit(2)
+	}
+	if showVersion {
+		fmt.Printf("subd %s (%s)\n", buildCommit, buildTime)
+		return
 	}
 	if err := loadConfig(cfgPath); err != nil {
 		log.Fatalf("load config: %v", err)
