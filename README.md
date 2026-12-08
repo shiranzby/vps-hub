@@ -170,8 +170,11 @@ vpsctl apply [--all | <id...>]               # 按 /etc/vps-hub/vps.json 同步�
 vpsctl infra <check|dns|cert|nginx|sync>     # 同步 DNS / HTTPS 证书 / Nginx 反代
 vpsctl export [output.tar.gz]                # 导出整机迁移包
 vpsctl restore <backup.tar.gz>               # 在新 VPS 上一键还原整机
-vpsctl self-update                           # 拉取仓库最新版本
+vpsctl self-update [--repo-only] [--force-bin] [--build-local]
+                                             # 拉取仓库最新代码，并自动 SHA256 校验更新预编译 subd 二进制
 ```
+
+> **预编译二进制说明**：`plugins/subd-panel/install.sh` 与 `vpsctl self-update` 默认从 GitHub Releases（`subd-latest`）拉取与本机架构匹配的 `subd-linux-{amd64,arm64}` 预编译二进制并执行 SHA256 校验与 `--version` 原子替换，无需在 VPS 安装 `golang-go`（避免小内存主机编译 OOM）。如需强制本机源码编译，可在安装时设置 `VPS_HUB_SOURCE_BUILD=1`，或在更新时传入 `vpsctl self-update --build-local`；若仅更新仓库脚本请使用 `--repo-only`。
 
 ---
 

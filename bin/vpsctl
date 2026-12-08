@@ -300,14 +300,119 @@ PYEOF
 }
 
 cmd_self_update() {
+  local repo_only=0 force_bin=0 build_local=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --repo-only)   repo_only=1; shift ;;
+      --force-bin)   force_bin=1; shift ;;
+      --build-local) build_local=1; shift ;;
+      *) die "用法: vpsctl self-update [--repo-only] [--force-bin] [--build-local]" ;;
+    esac
+  done
+
   [[ -d "$HUB_DIR/.git" ]] || die "$HUB_DIR 不是 git 仓库，无法 self-update"
-  local branch
-  branch="$(python3 "$HELPER_PY" repo-branch "$STATE_FILE")"
+  local branch="main"
+  if [[ -f "$STATE_FILE" ]]; then
+    branch="$(python3 "$HELPER_PY" repo-branch "$STATE_FILE")"
+  fi
   git -C "$HUB_DIR" fetch --depth 1 origin "${branch:-main}"
   git -C "$HUB_DIR" reset --hard "origin/${branch:-main}"
   chmod +x "$HUB_DIR/bin/vpsctl" "$HUB_DIR/install.sh"
   find "$HUB_DIR/plugins" -type f -name "*.sh" -exec chmod +x {} + 2>/dev/null || true
-  log "已更新至最新版本 (${branch:-main})"
+  log "已更新仓库至最新版本 (${branch:-main})"
+
+  if [[ "$repo_only" -eq 1 ]]; then
+    return 0
+  fi
+
+  local subd_present=0
+  if [[ -f "$STATE_FILE" ]] && plugin_is_installed "subd-panel"; then
+    subd_present=1
+  elif [[ -x /usr/local/bin/subd ]] || systemctl list-unit-files subd.service 2>/dev/null | grep -q subd.service; then
+    subd_present=1
+  fi
+
+  if [[ "$subd_present" -ne 1 ]]; then
+    return 0
+  fi
+
+  local release_py="$HUB_DIR/lib/release_bin.py"
+  local bin_dst="/usr/local/bin/subd"
+  local bin_changed=0
+  local dl_args=(
+    update
+    --hub-dir "$HUB_DIR"
+    --state-file "$STATE_FILE"
+    --dst "$bin_dst"
+    --json
+  )
+  if [[ "$force_bin" -eq 1 ]]; then
+    dl_args+=(--force)
+  fi
+
+  local dl_json=""
+  if [[ -f "$release_py" ]] && dl_json="$(python3 "$release_py" "${dl_args[@]}")"; then
+    local status_info
+    status_info="$(python3 - "$dl_json" <<'PYEOF'
+import json, sys
+d = json.loads(sys.argv[1])
+print("1" if d.get("changed") else "0", d.get("status", ""), d.get("sha256", "")[:12])
+PYEOF
+)"
+    local chg_flag st_word short_sha
+    read -r chg_flag st_word short_sha <<< "$status_info"
+    if [[ "$chg_flag" == "1" ]]; then
+      bin_changed=1
+      log "subd 预编译二进制已更新 ($st_word, sha256=$short_sha)"
+    else
+      log "subd 二进制已是最新 ($st_word, sha256=$short_sha)"
+    fi
+  else
+    if [[ "$build_local" -eq 1 ]]; then
+      command -v go >/dev/null 2>&1 || die "预编译二进制下载失败，且未检测到 go，无法执行 --build-local"
+      log "预编译二进制下载失败，按 --build-local 回退本机 Go 编译..."
+      local local_commit local_time tmp_bin
+      local_commit="$(git -C "$HUB_DIR" rev-parse --short=7 HEAD 2>/dev/null || echo dev)"
+      local_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      tmp_bin="${bin_dst}.tmp.$$"
+      (
+        cd "$HUB_DIR/core/subd-panel"
+        CGO_ENABLED=0 go build -trimpath \
+          -ldflags="-s -w -X main.buildCommit=${local_commit} -X main.buildTime=${local_time}" \
+          -o "$tmp_bin" .
+      )
+      chmod 755 "$tmp_bin"
+      if ! "$tmp_bin" --version >/dev/null; then
+        rm -f "$tmp_bin"
+        die "本地编译的 subd --version 校验失败"
+      fi
+      mv -f "$tmp_bin" "$bin_dst"
+      bin_changed=1
+      log "subd 本地编译并替换完成 (commit=${local_commit})"
+    else
+      echo "[WARN] subd 预编译二进制下载或校验失败；为避免小内存 VPS 因本机 Go 编译 OOM，未自动触发本地编译。如确需本机编译，请显式传入 --build-local。" >&2
+      return 1
+    fi
+  fi
+
+  local need_restart=0
+  if systemctl is-active --quiet subd 2>/dev/null || systemctl is-enabled --quiet subd 2>/dev/null; then
+    need_restart=1
+  fi
+
+  if [[ "$bin_changed" -eq 1 || "$force_bin" -eq 1 ]]; then
+    if [[ -f "$STATE_FILE" ]] && plugin_is_installed "subd-panel" && [[ -x "$HUB_DIR/plugins/subd-panel/apply.sh" ]]; then
+      log "同步 subd-panel 配置并重启服务..."
+      VPS_HUB_DIR="$HUB_DIR" VPS_HUB_STATE_FILE="$STATE_FILE" bash "$HUB_DIR/plugins/subd-panel/apply.sh" "$STATE_FILE"
+    elif [[ "$need_restart" -eq 1 ]]; then
+      log "重启 subd 服务..."
+      systemctl restart subd
+    fi
+    if [[ "$need_restart" -eq 1 ]] || systemctl is-enabled --quiet subd 2>/dev/null; then
+      systemctl is-active --quiet subd || die "subd 重启后未处于 active 状态，请检查 journalctl -u subd"
+      log "subd 服务运行正常 (active)"
+    fi
+  fi
 }
 
 usage() {
@@ -326,7 +431,8 @@ vpsctl — vps-hub 插件化 VPS 管理器
   vpsctl config set <plugin-id|host> <k> <v>   修改配置并立即应用同步
   vpsctl export [output.tar.gz]                打包 vps.json 与各插件声明的备份数据
   vpsctl restore <backup.tar.gz>               在新 VPS 上从备份一键还原全部插件与配置
-  vpsctl self-update                           从 Git 仓库拉取最新插件与底座脚本
+  vpsctl self-update [--repo-only] [--force-bin] [--build-local]
+                                               拉取仓库最新代码，并自动校验更新预编译 subd 二进制
 EOF
 }
 

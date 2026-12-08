@@ -4,22 +4,45 @@ source "${VPS_HUB_DIR:-/opt/vps-hub}/lib/common.sh"
 
 BIN_DST="/usr/local/bin/subd"
 SRC_DIR="$HUB_DIR/core/subd-panel"
-
-if ! command -v go >/dev/null 2>&1; then
-  hub_log "未检测到 Go，正在安装 golang..."
-  if command -v apt-get >/dev/null 2>&1; then
-    apt-get update -qq && apt-get install -y -qq golang-go
-  else
-    hub_warn "请先安装 Go 1.22+ 后再重试"
-    exit 1
-  fi
-fi
+RELEASE_BIN_PY="$HUB_DIR/lib/release_bin.py"
+BIN_READY=0
 
 mkdir -p /etc/subd /var/lib/nasidx /var/lib/shyvps
 
-hub_log "编译 subd-panel 完整链路看板二进制..."
-(cd "$SRC_DIR" && CGO_ENABLED=0 go build -ldflags="-s -w" -o "$BIN_DST" .)
-chmod 755 "$BIN_DST"
+if [[ "${VPS_HUB_SOURCE_BUILD:-0}" != "1" ]] && [[ -f "$RELEASE_BIN_PY" ]]; then
+  hub_log "尝试下载预编译 subd 二进制（SHA256 校验）..."
+  if python3 "$RELEASE_BIN_PY" update \
+    --hub-dir "$HUB_DIR" \
+    --state-file "$STATE_FILE" \
+    --dst "$BIN_DST"; then
+    BIN_READY=1
+  else
+    hub_warn "预编译 subd 二进制下载或校验失败，将回退到本机 Go 源码编译"
+  fi
+fi
+
+if [[ "$BIN_READY" -ne 1 ]]; then
+  if ! command -v go >/dev/null 2>&1; then
+    hub_log "未检测到 Go，正在安装 golang..."
+    if command -v apt-get >/dev/null 2>&1; then
+      apt-get update -qq && apt-get install -y -qq golang-go
+    else
+      hub_warn "请先安装 Go 1.24+ 后再重试"
+      exit 1
+    fi
+  fi
+
+  hub_log "编译 subd-panel 完整链路看板二进制..."
+  build_commit="$(git -C "$HUB_DIR" rev-parse --short=7 HEAD 2>/dev/null || echo dev)"
+  build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  tmp_bin="${BIN_DST}.tmp.$$"
+  trap 'rm -f "$tmp_bin"' EXIT
+  (cd "$SRC_DIR" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.buildCommit=${build_commit} -X main.buildTime=${build_time}" -o "$tmp_bin" .)
+  chmod 755 "$tmp_bin"
+  "$tmp_bin" --version >/dev/null
+  mv -f "$tmp_bin" "$BIN_DST"
+  trap - EXIT
+fi
 
 # 若管理员密码为空，自动生成并回写 vps.json
 python3 - "$STATE_FILE" <<'PYEOF'

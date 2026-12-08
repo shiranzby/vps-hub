@@ -12,6 +12,7 @@
    - 修改任何端口前先用 `ss -tulnp` 核对本机端口占用。
 3. **低内存保护（<= 768 MiB RAM）**：
    - `install.sh` 会自动将 `host.memory_profile` 设为 `tiny`，各插件的 `apply.sh` 会自动注入 `MemoryMax` 与 `GOMEMLIMIT`/`GOGC=25`。不要删掉 systemd drop-in 内存限额。
+   - `subd-panel` 安装（`plugins/subd-panel/install.sh`）与底座更新（`vpsctl self-update`）默认通过 `lib/release_bin.py` 从 GitHub Releases 拉取预编译 `subd-linux-{amd64,arm64}` 并完成 SHA256 校验、`/usr/local/bin/subd --version` 自检与原子替换，避免小内存机器安装 `golang-go` 或本地 `go build` 触发 OOM；仅在显式传入 `vpsctl self-update --build-local`（或安装时 `VPS_HUB_SOURCE_BUILD=1`）时回退本机 Go 编译。可用 `vpsctl self-update --repo-only` 仅更新仓库脚本，或 `--force-bin` 强制重拉并重启 `subd`。
 4. **NPS KCP 热更新与 NPC 迁移原则**：
    - `nps` 默认使用 `bridge_type=kcp`，客户端（vkey）、域名隧道、TCP/UDP 端口隧道均通过 `nps-web` 的热更新 API（或 NPS `127.0.0.1:9402` 本地管理 API）管理，避免无故 `systemctl restart nps` 导致客户端 KCP 会话卡死。
    - 若需规避上游 `v0.26.39` 关闭队列忙循环（PR364），可在 `vps.json` 中设置 `installed.nps.config.binary_url` 指向修复版二进制后重装。
