@@ -2708,7 +2708,7 @@ func numCell(v float64, code int) string {
 // speedRows 渲染历史明细：时间 + 六组（国内下/上、国内延迟、国际下/上、国际延迟）。
 func speedRows(recs []speedRec, n int) string {
 	if len(recs) == 0 {
-		return `<tr><td colspan="7" style="color:var(--ink-3)">等待首次采集（每小时一次）</td></tr>`
+		return `<tr><td colspan="7" style="color:var(--ink-3)">等待首次采集（每日 00:00 / 12:00）</td></tr>`
 	}
 	lo := len(recs) - n
 	if lo < 0 {
@@ -3383,7 +3383,7 @@ func speedPageHandler(w http.ResponseWriter, r *http.Request) {
 	pageSub := "带宽与各地延迟观测 · 时间为北京时间"
 	if bwOn && !latOn {
 		pageTitle = "带宽测速"
-		pageSub = "每小时自动采集 · 时间为北京时间"
+		pageSub = "每日 00:00 / 12:00 自动采集 · 时间为北京时间"
 	} else if !bwOn && latOn {
 		pageTitle = "延迟测速"
 		pageSub = "KKCE 每 30 分钟自动观测 · 时间为北京时间"
