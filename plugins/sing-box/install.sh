@@ -3,7 +3,7 @@ set -euo pipefail
 source "${VPS_HUB_DIR:-/opt/vps-hub}/lib/common.sh"
 
 ARCH="$(hub_arch)"
-VER="${SING_BOX_VERSION:-1.11.4}"
+VER="${SING_BOX_VERSION:-1.14.6}"
 
 if ! command -v sing-box >/dev/null 2>&1; then
   hub_log "下载 sing-box v${VER} (linux-${ARCH})..."
