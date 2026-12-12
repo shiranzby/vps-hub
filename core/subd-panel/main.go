@@ -940,15 +940,33 @@ func infoCards() []string {
 // 只在确实是 IP 字面量时才生成，避免 Node.Host 写成域名时拼出 "example.com/32" 这种非法 CIDR。
 func selfCIDRs() []string {
 	var out []string
-	if len(cfg.Nodes) > 0 {
-		h := strings.TrimSpace(cfg.Nodes[0].Host)
-		if strings.Count(h, ".") == 3 && !strings.Contains(h, ":") {
-			out = append(out, h+"/32")
+	seen := map[string]bool{}
+	addIP := func(raw string) {
+		s := strings.Trim(strings.TrimSpace(raw), "[]")
+		if s == "" {
+			return
+		}
+		ip := net.ParseIP(s)
+		if ip == nil {
+			return
+		}
+		var cidr string
+		if v4 := ip.To4(); v4 != nil {
+			cidr = v4.String() + "/32"
+		} else {
+			cidr = ip.String() + "/128"
+		}
+		if !seen[cidr] {
+			seen[cidr] = true
+			out = append(out, cidr)
 		}
 	}
-	if v6 := strings.Trim(strings.TrimSpace(cfg.PublicIPv6), "[]"); v6 != "" && strings.Contains(v6, ":") {
-		out = append(out, v6+"/128")
+	if len(cfg.Nodes) > 0 {
+		addIP(cfg.Nodes[0].Host)
+		addIP(cfg.Nodes[0].Host6)
 	}
+	addIP(cfg.PublicIPv4)
+	addIP(cfg.PublicIPv6)
 	return out
 }
 
@@ -1272,13 +1290,12 @@ func clashYAML(base string) string {
 	w("\nrules:\n")
 	// 本机自身地址直连：客户端把本机当节点时，访问本机公网 IP 会形成
 	// VPS→自己的回环（LXC 无 hairpin NAT），表现为连上即断。
-	if len(cfg.Nodes) > 0 {
-		if h := strings.TrimSpace(cfg.Nodes[0].Host); h != "" {
-			w("  - IP-CIDR,%s/32,DIRECT,no-resolve\n", h)
+	for _, cidr := range selfCIDRs() {
+		if strings.Contains(cidr, ":") {
+			w("  - IP-CIDR6,%s,DIRECT,no-resolve\n", cidr)
+		} else {
+			w("  - IP-CIDR,%s,DIRECT,no-resolve\n", cidr)
 		}
-	}
-	if v6 := strings.Trim(strings.TrimSpace(cfg.PublicIPv6), "[]"); v6 != "" {
-		w("  - IP-CIDR6,%s/128,DIRECT,no-resolve\n", v6)
 	}
 	// 面板域名走代理（CF 入口国内直连会被 RST）
 	w("  - DOMAIN-SUFFIX,%s,%s\n", config_host(), proxyGroupName())

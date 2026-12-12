@@ -77,3 +77,36 @@ func TestChainGroupsSubscriptionOutput(t *testing.T) {
 		t.Fatalf("allLinks missing chain URIs: %s", links)
 	}
 }
+
+func TestClashYAMLNeverEmitsDomainInIPCIDR(t *testing.T) {
+	oldCfg := cfg
+	defer func() { cfg = oldCfg }()
+
+	cfg = Config{
+		SubscribeHost: "oregon.example.com",
+		ProxyGroup:    "Oregon-VPS",
+		PublicIPv4:    "198.51.100.40",
+		Nodes: []Node{
+			{
+				Name:        "US | Oregon",
+				Host:        "oregon.example.com",
+				Port:        9501,
+				UUID:        "11111111-1111-1111-1111-111111111111",
+				Hy2Password: "hy2-pass",
+				SNI:         "www.example.com",
+				RealityPub:  "pubkey",
+				ShortID:     "abcd1234",
+				Flow:        "xtls-rprx-vision",
+				Fingerprint: "chrome",
+			},
+		},
+	}
+
+	yaml := clashYAML("https://oregon.example.com")
+	if strings.Contains(yaml, "IP-CIDR,oregon.example.com/32") {
+		t.Fatalf("clashYAML emitted invalid domain IP-CIDR rule:\n%s", yaml)
+	}
+	if !strings.Contains(yaml, "IP-CIDR,198.51.100.40/32,DIRECT,no-resolve") {
+		t.Fatalf("clashYAML missing valid PublicIPv4 self IP-CIDR rule:\n%s", yaml)
+	}
+}
