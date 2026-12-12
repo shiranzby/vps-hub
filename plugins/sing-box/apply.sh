@@ -131,6 +131,16 @@ if dns_server:
     }
     sb["route"]["default_domain_resolver"] = "local-dns"
 
+clash_api = str(c.get("clash_api_listen") or "").strip()
+if not clash_api and isinstance(installed.get("agent-stats"), dict) and installed.get("agent-stats", {}).get("enabled", True) is not False:
+    clash_api = "127.0.0.1:9090"
+if clash_api:
+    sb["experimental"] = {
+        "clash_api": {
+            "external_controller": clash_api,
+        }
+    }
+
 os.makedirs("/etc/sing-box", exist_ok=True)
 tmp = "/etc/sing-box/config.json.tmp"
 with open(tmp, "w", encoding="utf-8") as f:

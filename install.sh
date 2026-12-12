@@ -57,7 +57,7 @@ warn() { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
 
 ensure_deps() {
   local need=()
-  for cmd in curl git python3 tar; do
+  for cmd in curl git python3 tar jq; do
     command -v "$cmd" >/dev/null 2>&1 || need+=("$cmd")
   done
   if [[ ${#need[@]} -gt 0 ]]; then

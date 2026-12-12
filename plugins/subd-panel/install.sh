@@ -64,6 +64,7 @@ cat > /etc/systemd/system/subd.service <<'EOF'
 Description=subd full link dashboard & subscription panel (vps-hub)
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple

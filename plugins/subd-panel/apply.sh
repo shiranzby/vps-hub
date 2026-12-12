@@ -38,31 +38,26 @@ dom = str(c.get("subscribe_host") or h.get("domain") or existing.get("SubscribeH
 brand = str(c.get("brand_name") or h.get("name") or existing.get("brand_name") or "VPS-Panel").strip()
 profile_title = str(c.get("profile_title") if "profile_title" in c else existing.get("profile_title", "")).strip()
 
-# 若已有 Nodes 则保留；否则若同机装了 sing-box 则自动生成标准 HY2 + VLESS 节点
+# 若已有 Nodes 则保留；否则若同机装了 sing-box 则自动生成统一双协议 Node 对象
 nodes = existing.get("Nodes") or []
 if not nodes and sb and ipv4:
-    if sb.get("hy2_password"):
+    hy2_port = int(sb.get("hy2_port") or sb.get("vless_port") or 9501)
+    vless_uuid = sb.get("uuid") or sb.get("vless_uuid") or ""
+    hy2_pwd = sb.get("hy2_password", "")
+    if hy2_pwd or vless_uuid:
         nodes.append({
-            "Name": "",
-            "Type": "hysteria2",
+            "Name": str(sb.get("node_name") or profile_title or brand),
             "Host": ipv4,
-            "Port": int(sb.get("hy2_port", 9501)),
-            "Password": sb.get("hy2_password", ""),
-            "SNI": dom or ipv4,
-            "Insecure": not bool(dom),
-        })
-    vless_uuid = sb.get("uuid") or sb.get("vless_uuid")
-    if vless_uuid and sb.get("reality_public_key"):
-        nodes.append({
-            "Name": "",
-            "Type": "vless",
-            "Host": ipv4,
-            "Port": int(sb.get("vless_port", 9501)),
+            "Port": hy2_port,
             "UUID": vless_uuid,
             "Flow": "xtls-rprx-vision",
-            "SNI": sb.get("sni") or sb.get("reality_sni") or "www.apple.com",
-            "PublicKey": sb.get("reality_public_key", ""),
-            "ShortID": sb.get("reality_short_id", ""),
+            "SNI": str(sb.get("sni") or sb.get("reality_sni") or "www.apple.com"),
+            "Fingerprint": "chrome",
+            "RealityPub": str(sb.get("reality_public_key") or ""),
+            "ShortID": str(sb.get("reality_short_id") or ""),
+            "Hy2Password": hy2_pwd,
+            "ObfsType": "salamander" if sb.get("hy2_obfs") else "",
+            "Hy2Obfs": str(sb.get("hy2_obfs") or ""),
         })
 
 out = dict(existing)
@@ -90,14 +85,10 @@ out.update({
 
 # 仅在安装了对应可选插件时同步其联动参数，实现真正插件化脱钩
 if "sing-box" in enabled_plugins and sb:
-    if sb.get("mixed_port"):
-        out["mixed_port"] = int(sb.get("mixed_port"))
-    if sb.get("https_proxy_port"):
-        out["https_proxy_port"] = int(sb.get("https_proxy_port"))
-    if sb.get("mixed_user"):
-        out["proxy_username"] = str(sb.get("mixed_user"))
-    if sb.get("mixed_password"):
-        out["proxy_password"] = str(sb.get("mixed_password"))
+    out["mixed_port"] = int(sb.get("mixed_port") or existing.get("mixed_port") or 9504)
+    out["https_proxy_port"] = int(sb.get("https_proxy_port") or existing.get("https_proxy_port") or 9507)
+    out["proxy_username"] = str(sb.get("mixed_user") or existing.get("proxy_username") or "subd")
+    out["proxy_password"] = str(sb.get("mixed_password") or existing.get("proxy_password") or str(sb.get("hy2_password", ""))[:24])
 
 if "nps" in enabled_plugins:
     out["nps_domain"] = str(nps_cfg.get("web_host") or nps_cfg.get("nps_domain") or nps_cfg.get("public_host") or c.get("nps_domain") or existing.get("nps_domain") or "")
@@ -120,5 +111,6 @@ PYEOF
 
 hub_apply_systemd_limits "subd" "96M" "256M" "64MiB" "180MiB"
 systemctl daemon-reload
+systemctl reset-failed subd >/dev/null 2>&1 || true
 systemctl restart subd
 hub_log "subd-panel 配置已同步并重启 ($(hub_cfg subd-panel listen 127.0.0.1:9506))"
