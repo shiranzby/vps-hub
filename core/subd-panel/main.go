@@ -62,6 +62,12 @@ type ResidentialProxy struct {
 	Password string
 }
 
+// ChainGroup 描述一个服务端 auth_user 链式代理组（客户端一跳直连本机入口，服务端按凭据转发至指定出站）。
+type ChainGroup struct {
+	Name    string `json:"name"`
+	Proxies []Node `json:"proxies"`
+}
+
 type Config struct {
 	SubscribeHost  string   // public hostname serving subscriptions
 	TrafficGB      int64    // monthly quota in GB (0 = unknown)
@@ -85,6 +91,8 @@ type Config struct {
 	// 住宅/移动 IP 代理，专供 OpenAI 等被机房 IP 封锁的服务使用。
 	// 为空表示未配置，此时 OpenAI 与其他流量走同一条代理。
 	Residential *ResidentialProxy
+	// 服务端 auth_user 链式代理组：在订阅中生成独立代理组，用户无需客户端套娃 dialer-proxy。
+	ChainGroups []ChainGroup `json:"chain_groups,omitempty"`
 	// 看板登录鉴权。AdminPassword 为空表示不启用登录（完全开放）。
 	AdminPassword string `json:"AdminPassword"`
 	// 登录账号。为空时默认 "admin"。
@@ -555,15 +563,19 @@ func (e nodeEP) uriHost() string {
 //
 // 没配 NodeDomain 时：退回原来的做法，用 IP 展开成 v4/v6 两条。
 func nodeEPs() []nodeEP {
+	return expandNodeEPs(cfg.Nodes)
+}
+
+func expandNodeEPs(nodes []Node) []nodeEP {
 	var out []nodeEP
 	if d := strings.TrimSpace(cfg.NodeDomain); d != "" {
-		for _, n := range cfg.Nodes {
+		for _, n := range nodes {
 			out = append(out, nodeEP{Node: n, Host: d})
 		}
 		return out
 	}
 	fallback := strings.Trim(strings.TrimSpace(cfg.PublicIPv6), "[]")
-	for _, n := range cfg.Nodes {
+	for _, n := range nodes {
 		out = append(out, nodeEP{Node: n, Host: n.Host})
 		v6 := strings.Trim(strings.TrimSpace(n.Host6), "[]")
 		if v6 == "" {
@@ -572,6 +584,64 @@ func nodeEPs() []nodeEP {
 		if v6 != "" && v6 != n.Host {
 			out = append(out, nodeEP{Node: n, Host: v6, Suffix: "-v6"})
 		}
+	}
+	return out
+}
+
+type resolvedChainGroup struct {
+	Name string
+	EPs  []nodeEP
+}
+
+func resolvedChainGroups() []resolvedChainGroup {
+	if len(cfg.ChainGroups) == 0 {
+		return nil
+	}
+	var base Node
+	if len(cfg.Nodes) > 0 {
+		base = cfg.Nodes[0]
+	}
+	var out []resolvedChainGroup
+	for _, g := range cfg.ChainGroups {
+		name := strings.TrimSpace(g.Name)
+		if name == "" || len(g.Proxies) == 0 {
+			continue
+		}
+		nodes := make([]Node, 0, len(g.Proxies))
+		for _, p := range g.Proxies {
+			if p.Host == "" {
+				p.Host = base.Host
+			}
+			if p.Host6 == "" {
+				p.Host6 = base.Host6
+			}
+			if p.Port == 0 {
+				p.Port = base.Port
+			}
+			if p.SNI == "" {
+				p.SNI = base.SNI
+			}
+			if p.ObfsType == "" {
+				p.ObfsType = base.ObfsType
+			}
+			if p.Hy2Obfs == "" {
+				p.Hy2Obfs = base.Hy2Obfs
+			}
+			if p.RealityPub == "" {
+				p.RealityPub = base.RealityPub
+			}
+			if p.ShortID == "" {
+				p.ShortID = base.ShortID
+			}
+			if p.Fingerprint == "" {
+				p.Fingerprint = base.Fingerprint
+			}
+			if p.Flow == "" {
+				p.Flow = base.Flow
+			}
+			nodes = append(nodes, p)
+		}
+		out = append(out, resolvedChainGroup{Name: name, EPs: expandNodeEPs(nodes)})
 	}
 	return out
 }
@@ -621,6 +691,16 @@ func allLinks() []string {
 	for _, ep := range nodeEPs() {
 		out = append(out, ep.hy2Link())
 	}
+	for _, g := range resolvedChainGroups() {
+		for _, ep := range g.EPs {
+			if ep.Node.Hy2Password != "" {
+				out = append(out, ep.hy2Link())
+			}
+			if ep.Node.UUID != "" {
+				out = append(out, ep.vlessLink())
+			}
+		}
+	}
 	return out
 }
 
@@ -669,12 +749,55 @@ func singBoxConfig(base string) map[string]any {
 		hy2Tags = append(hy2Tags, ep.name("HY2"))
 	}
 
+	var chainGroups []map[string]any
+	var chainGroupNames []string
+	for _, g := range resolvedChainGroups() {
+		var memberTags []string
+		for _, ep := range g.EPs {
+			n := ep.Node
+			if n.Hy2Password != "" {
+				tag := ep.name("HY2")
+				memberTags = append(memberTags, tag)
+				outs = append(outs, map[string]any{
+					"type": "hysteria2", "tag": tag,
+					"server": ep.Host, "server_port": n.Port,
+					"password": n.Hy2Password,
+					"obfs":     map[string]any{"type": n.ObfsType, "password": n.Hy2Obfs},
+					"tls": map[string]any{
+						"enabled": true, "server_name": n.SNI, "alpn": []string{"h3"},
+						"insecure": true,
+					},
+				})
+			}
+			if n.UUID != "" {
+				tag := ep.name("VLESS")
+				memberTags = append(memberTags, tag)
+				outs = append(outs, map[string]any{
+					"type": "vless", "tag": tag,
+					"server": ep.Host, "server_port": n.Port,
+					"uuid": n.UUID, "flow": n.Flow,
+					"tls": map[string]any{
+						"enabled": true, "server_name": n.SNI,
+						"utls":    map[string]any{"enabled": true, "fingerprint": n.Fingerprint},
+						"reality": map[string]any{"enabled": true, "public_key": n.RealityPub, "short_id": n.ShortID},
+					},
+				})
+			}
+		}
+		if len(memberTags) > 0 {
+			chainGroupNames = append(chainGroupNames, g.Name)
+			chainGroups = append(chainGroups, map[string]any{
+				"type": "selector", "tag": g.Name, "default": memberTags[0], "outbounds": memberTags,
+			})
+		}
+	}
+
 	// 账号信息卡片：每条信息一个 direct 出站（tag 即信息文本），只用于组内展示
 	cards := infoCards()
 	for _, nm := range cards {
 		outs = append(outs, map[string]any{"type": "direct", "tag": nm})
 	}
-	groupProxies := buildSingBoxGroups(hy2Tags, vlessTags, "", cards)
+	groupProxies := buildSingBoxGroups(hy2Tags, vlessTags, "", cards, chainGroupNames, chainGroups)
 	outs = append(outs, groupProxies...)
 	outs = append(outs, map[string]any{"type": "direct", "tag": "DIRECT"})
 	outs = append(outs, map[string]any{"type": "block", "tag": "REJECT"})
@@ -740,7 +863,7 @@ func singBoxConfig(base string) map[string]any {
 	}
 }
 
-func buildSingBoxGroups(hy2Tags, vlessTags []string, residential string, info []string) []any {
+func buildSingBoxGroups(hy2Tags, vlessTags []string, residential string, info []string, chainGroupNames []string, chainGroups []map[string]any) []any {
 	toAny := func(s []string) []any {
 		out := make([]any, len(s))
 		for i, v := range s {
@@ -750,6 +873,8 @@ func buildSingBoxGroups(hy2Tags, vlessTags []string, residential string, info []
 	}
 	// HY2(UDP) 排前：v4/v6 都通，是唯一能吃透 IPv4 的协议；VLESS 只能走 v6，作备用
 	all := append(append([]string{}, hy2Tags...), vlessTags...)
+	mainOutbounds := append([]string{"auto"}, all...)
+	mainOutbounds = append(mainOutbounds, chainGroupNames...)
 	var outs []any
 	// 账号信息组：与 clash 侧同款——组内是几条"卡片节点"，不做任何代理。
 	// info 由调用方传入，保证 tag 与 outbounds 里已经建好的 direct 出站完全对应
@@ -767,7 +892,10 @@ func buildSingBoxGroups(hy2Tags, vlessTags []string, residential string, info []
 			"type": "selector", "tag": "📊 账号信息", "default": def, "outbounds": out,
 		})
 	}
-	outs = append(outs, map[string]any{"type": "selector", "tag": proxyGroupName(), "outbounds": toAny(append([]string{"auto"}, all...)), "default": "auto"})
+	outs = append(outs, map[string]any{"type": "selector", "tag": proxyGroupName(), "outbounds": toAny(mainOutbounds), "default": "auto"})
+	for _, cg := range chainGroups {
+		outs = append(outs, cg)
+	}
 	outs = append(outs, map[string]any{
 		"type": "urltest", "tag": "auto", "outbounds": toAny(all),
 		"url": "https://www.gstatic.com/generate_204", "interval": "5m", "tolerance": 50,
@@ -1052,6 +1180,44 @@ func clashYAML(base string) string {
 		return strings.Join(parts, ", ")
 	}
 
+	chainGroups := resolvedChainGroups()
+	var chainGroupNames []string
+	type clashChainGroup struct {
+		Name    string
+		Members []string
+	}
+	var clashChainGroups []clashChainGroup
+	for _, g := range chainGroups {
+		var members []string
+		for _, ep := range g.EPs {
+			n := ep.Node
+			if n.Hy2Password != "" {
+				nm := ep.name("HY2")
+				members = append(members, nm)
+				w("  - name: \"%s\"\n    type: hysteria2\n    server: %s\n    port: %d\n", nm, ep.Host, n.Port)
+				w("    ip-version: %s\n", ep.ipVersion())
+				w("    password: \"%s\"\n", n.Hy2Password)
+				if n.ObfsType != "" {
+					w("    obfs: %s\n    obfs-password: \"%s\"\n", n.ObfsType, n.Hy2Obfs)
+				}
+				w("    sni: %s\n    alpn: [h3]\n    skip-cert-verify: true\n", n.SNI)
+			}
+			if n.UUID != "" {
+				nm := ep.name("VLESS")
+				members = append(members, nm)
+				w("  - name: \"%s\"\n    type: vless\n    server: %s\n    port: %d\n", nm, ep.Host, n.Port)
+				w("    ip-version: %s\n", ep.ipVersion())
+				w("    uuid: %s\n    network: tcp\n    udp: true\n    tls: true\n", n.UUID)
+				w("    flow: %s\n    servername: %s\n    client-fingerprint: %s\n", n.Flow, n.SNI, n.Fingerprint)
+				w("    reality-opts:\n      public-key: %s\n      short-id: %s\n", n.RealityPub, n.ShortID)
+			}
+		}
+		if len(members) > 0 {
+			chainGroupNames = append(chainGroupNames, g.Name)
+			clashChainGroups = append(clashChainGroups, clashChainGroup{Name: g.Name, Members: members})
+		}
+	}
+
 	// 住宅 IP 代理：仅用于绕过 OpenAI 等对机房 IP 的风控
 	hasRes := cfg.Residential != nil && cfg.Residential.Server != ""
 	if hasRes {
@@ -1079,7 +1245,14 @@ func clashYAML(base string) string {
 	// HY2 排前：IPv4 的 TCP 到本机被阻断，只有 HY2 的 UDP 能通；VLESS 仅 v6 可用，作备用
 	// 第一个成员即默认项：放 HY2 而不是 auto —— HY2 走 UDP，v4/v6 都通，
 	// 而 auto 可能测速选中只能走 v6 的 VLESS，在没有 IPv6 的网络里直接不可用。
-	w("  - name: %s\n    type: select\n    proxies: [%s, auto, %s, DIRECT]\n", proxyGroupName(), names("HY2"), names("VLESS"))
+	if len(chainGroupNames) > 0 {
+		w("  - name: %s\n    type: select\n    proxies: [%s, auto, %s, %s, DIRECT]\n", proxyGroupName(), names("HY2"), names("VLESS"), quoteAll(chainGroupNames))
+	} else {
+		w("  - name: %s\n    type: select\n    proxies: [%s, auto, %s, DIRECT]\n", proxyGroupName(), names("HY2"), names("VLESS"))
+	}
+	for _, g := range clashChainGroups {
+		w("  - name: \"%s\"\n    type: select\n    proxies: [%s]\n", g.Name, quoteAll(g.Members))
+	}
 	w("  - name: auto\n    type: url-test\n    hidden: true\n    url: https://www.gstatic.com/generate_204\n    interval: 300\n    tolerance: 50\n    proxies: [%s, %s]\n", names("HY2"), names("VLESS"))
 	// 🔴 分组不是越多越好：只有单台 VPS 的两个协议入口时，
 	//    Google/YouTube/Netflix/Telegram 这类"按服务分流"的组最终都指向同一个节点，
