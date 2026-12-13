@@ -302,36 +302,76 @@ func renderOutboundGuardCard() string {
 </section>`, statusCls, statusLabel, usedGiB, capGiB, remGiB, pct, html.EscapeString(resetStr))
 }
 
+func hasPublicDirectPort() bool {
+	addr := strings.TrimSpace(cfg.PublicListen)
+	if addr == "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	host = strings.Trim(host, "[]")
+	return host != "127.0.0.1" && host != "localhost" && host != "::1"
+}
+
 func renderSubscriptionCard(subDomain, subHost, subV4, subDirect, subClash, subSingbox, wdClash, wdSingbox string) string {
 	var b strings.Builder
 
-	// 客户端订阅：按是否双栈自动标注「域名双栈直连」或「域名直连」；GCP DirectOnly 不显示 Cloudflare
-	directLabel := "域名直连"
-	if siteHasIPv6() {
-		directLabel = "域名双栈直连"
+	// 当本机 PublicListen 对外开放（如 0.0.0.0:9506 / 1106）时，主区直接下发 IPv4 / IPv6 直连地址，
+	// 避免节点域名（如 node.example.com）A/AAAA 落在 Cloudflare 分片引起双栈摇摆；
+	// 当仅监听回环 127.0.0.1（如经 Nginx 443 反代的节点）时，主区保留域名直连与 Cloudflare 入口，
+	// 避免下发不可达的 :9506 裸 IP 链接。
+	publicDirect := hasPublicDirectPort()
+	v4URL, v6URL := "", ""
+	if publicDirect {
+		switch {
+		case subV4 != "" && subDirect != "" && subV4 != subDirect:
+			v4URL, v6URL = subV4, subDirect
+		case subDirect != "":
+			v4URL = subDirect
+		}
 	}
 
 	b.WriteString(`<section class="sb-card" aria-label="客户端订阅">`)
 	b.WriteString(`<div class="sb-head"><h3>客户端订阅</h3><span class="sb-sub">Clash · sing-box 自适应</span></div>`)
-
-	if cfg.DirectOnly {
-		primary := subDomain
-		if primary == "" {
-			primary = subHost
+	b.WriteString(`<div class="sb-proto-list">`)
+	if publicDirect {
+		if v4URL != "" {
+			b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><span class="sub-chip">IPv4 直连</span></div>` +
+				renderSideCopyField(v4URL, "点击复制 IPv4 直连订阅地址") + `</div>`)
 		}
-		b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><div class="sub-chips"><span class="sub-chip">` + directLabel + `</span></div></div>` + renderSideCopyField(primary, "点击复制"+directLabel+"订阅地址") + `</div>`)
-	} else if subDomain != "" && subHost != "" && subDomain != subHost {
-		b.WriteString(`<div class="sb-proto-list">`)
-		b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><span class="sub-chip">` + directLabel + `</span></div>` + renderSideCopyField(subDomain, "点击复制"+directLabel+"订阅地址") + `</div>`)
-		b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><span class="sub-chip sub-chip-cf">Cloudflare 加速</span></div>` + renderSideCopyField(subHost, "点击复制 Cloudflare 加速订阅地址") + `</div>`)
-		b.WriteString(`</div>`)
+		if v6URL != "" {
+			b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><span class="sub-chip">IPv6 直连</span></div>` +
+				renderSideCopyField(v6URL, "点击复制 IPv6 直连订阅地址") + `</div>`)
+		}
+		if subHost != "" && !cfg.DirectOnly {
+			b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><span class="sub-chip sub-chip-cf">Cloudflare 加速</span></div>` +
+				renderSideCopyField(subHost, "点击复制 Cloudflare 加速订阅地址") + `</div>`)
+		}
+		if v4URL == "" && v6URL == "" && subHost == "" && subDomain != "" {
+			b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><span class="sub-chip">订阅地址</span></div>` +
+				renderSideCopyField(subDomain, "点击复制订阅地址") + `</div>`)
+		}
 	} else {
-		primary := subDomain
-		if primary == "" {
-			primary = subHost
+		directLabel := "域名直连"
+		if siteHasIPv6() {
+			directLabel = "域名双栈直连"
 		}
-		b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><div class="sub-chips"><span class="sub-chip">` + directLabel + `</span><span class="sub-chip sub-chip-cf">Cloudflare 加速</span></div></div>` + renderSideCopyField(primary, "点击复制订阅地址（"+directLabel+" / Cloudflare 加速）") + `</div>`)
+		primaryDomain := subDomain
+		if primaryDomain == "" {
+			primaryDomain = subHost
+		}
+		if primaryDomain != "" {
+			b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><span class="sub-chip">` + directLabel + `</span></div>` +
+				renderSideCopyField(primaryDomain, "点击复制"+directLabel+"订阅地址") + `</div>`)
+		}
+		if subHost != "" && !cfg.DirectOnly && subHost != primaryDomain {
+			b.WriteString(`<div class="sb-proto-row"><div class="sb-proto-top"><span class="sub-chip sub-chip-cf">Cloudflare 加速</span></div>` +
+				renderSideCopyField(subHost, "点击复制 Cloudflare 加速订阅地址") + `</div>`)
+		}
 	}
+	b.WriteString(`</div>`)
 
 	b.WriteString(`<div class="sb-actions">`)
 	b.WriteString(fmt.Sprintf(`<a class="btn sb-btn" href="clash://install-config?url=%s">一键导入 Clash</a>`, url.QueryEscape(subClash)))
@@ -351,21 +391,16 @@ func renderSubscriptionCard(subDomain, subHost, subV4, subDirect, subClash, subS
 		b.WriteString(`</div></div>`)
 	}
 
-	// IP 直连备用入口（折叠）
-	var ipBackups []string
-	if subV4 != "" {
-		ipBackups = append(ipBackups, `<div class="sb-backup-row"><span class="sb-backup-k">IPv4 直连</span>`+renderSideCopyField(subV4, "复制 IPv4 直连订阅")+`</div>`)
+	// 备用入口（折叠）：主区已经给出 IP 直连时，这里保留域名入口做兜底。
+	// 仅在 publicDirect 模式且跟主区任何一条都不同时才出现，避免重复占位。
+	var backups []string
+	if publicDirect && subDomain != "" && subDomain != v4URL && subDomain != v6URL && subDomain != subHost {
+		backups = append(backups, `<div class="sb-backup-row"><span class="sb-backup-k">域名直连</span>`+
+			renderSideCopyField(subDomain, "复制域名直连订阅（IP 直连不通时兜底）")+`</div>`)
 	}
-	if subDirect != "" && subDirect != subV4 {
-		label := "IP 直连"
-		if subV4 != "" {
-			label = "IPv6 直连"
-		}
-		ipBackups = append(ipBackups, `<div class="sb-backup-row"><span class="sb-backup-k">`+label+`</span>`+renderSideCopyField(subDirect, "复制 "+label+" 订阅")+`</div>`)
-	}
-	if len(ipBackups) > 0 {
-		b.WriteString(`<details class="sb-fold"><summary>IP 直连备用入口</summary><div class="sb-fold-body">`)
-		for _, item := range ipBackups {
+	if len(backups) > 0 {
+		b.WriteString(`<details class="sb-fold"><summary>域名直连备用入口</summary><div class="sb-fold-body">`)
+		for _, item := range backups {
 			b.WriteString(item)
 		}
 		b.WriteString(`</div></details>`)
