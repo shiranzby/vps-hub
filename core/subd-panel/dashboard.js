@@ -8,22 +8,6 @@
   document.querySelectorAll('[data-copy] .copy-hint').forEach(el=>{el.innerHTML=copyIcon;el.setAttribute('aria-label','复制地址')});
   document.querySelectorAll('.copy-field[data-copy]').forEach(el=>{const text=el.querySelector('.txt');if(text)text.textContent=el.dataset.copy;el.title='点击复制完整订阅地址'});
   document.querySelectorAll('.nav-item').forEach(a=>{const label=a.querySelector('span')?.textContent||a.textContent; a.setAttribute('aria-label',label);a.title=label;const pathname=new URL(a.href,location.href).pathname;if(!a.querySelector('svg'))a.insertAdjacentHTML('afterbegin',icon(paths[pathname]||'M4 4h16v16H4z'))});
-  const nav=document.querySelector('.app>.sidenav'),heading=document.querySelector('.masthead .row>div:first-child');
-  if(nav&&heading){
-   const button=document.createElement('button');button.className='mobile-menu-toggle';button.type='button';button.setAttribute('aria-label','打开导航');button.setAttribute('aria-expanded','false');button.innerHTML=icon('M4 6h16M4 12h16M4 18h16');heading.prepend(button);
-   const dialog=document.createElement('dialog');dialog.id='mobile-navigation';dialog.className='mobile-nav';dialog.setAttribute('aria-label','页面导航');
-   dialog.innerHTML='<div class="mobile-nav-header"><span>页面导航</span><button type="button" class="close-nav" aria-label="关闭">'+icon('M6 6l12 12M18 6L6 18')+'</button></div>'+nav.outerHTML;
-   dialog.querySelectorAll('.kbd').forEach(el=>el.remove());document.body.append(dialog);button.setAttribute('aria-controls',dialog.id);
-   const reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');let closeTimer=0,openFrame=0,closing=false;
-   const finishClose=()=>{clearTimeout(closeTimer);if(dialog.open)dialog.close()};
-   const closeNav=()=>{if(!dialog.open||closing)return;closing=true;cancelAnimationFrame(openFrame);dialog.classList.remove('is-visible');dialog.dataset.state='closing';button.setAttribute('aria-expanded','false');if(reducedMotion.matches)finishClose();else closeTimer=setTimeout(finishClose,240)};
-   button.onclick=()=>{clearTimeout(closeTimer);cancelAnimationFrame(openFrame);closing=false;if(!dialog.open)dialog.showModal();document.documentElement.classList.add('mobile-navigation-open');button.setAttribute('aria-expanded','true');dialog.dataset.state='opening';void dialog.offsetWidth;openFrame=requestAnimationFrame(()=>{if(!dialog.open||closing)return;dialog.classList.add('is-visible');dialog.dataset.state='open'})};
-   dialog.querySelector('.close-nav').onclick=closeNav;
-   dialog.addEventListener('cancel',e=>{e.preventDefault();closeNav()});
-   dialog.addEventListener('transitionend',e=>{if(e.target===dialog&&e.propertyName==='transform'&&closing)finishClose()});
-   dialog.addEventListener('close',()=>{if(dialog.open)return;clearTimeout(closeTimer);cancelAnimationFrame(openFrame);closing=false;dialog.classList.remove('is-visible');dialog.dataset.state='closed';document.documentElement.classList.remove('mobile-navigation-open');button.setAttribute('aria-expanded','false');button.focus({preventScroll:true})});
-   dialog.addEventListener('click',e=>{if(e.target===dialog)closeNav()});
-  }
   document.querySelectorAll('table.tbl').forEach(table=>{if(table.querySelectorAll('tr:first-child>th').length>=4&&!table.closest('.tbl-wrap,.port-table-wrap')){const wrap=document.createElement('div');wrap.className='tbl-wrap';wrap.tabIndex=0;wrap.setAttribute('aria-label','表格，可横向滚动');table.replaceWith(wrap);wrap.append(table)}});
   initPorts();
   initLatency();

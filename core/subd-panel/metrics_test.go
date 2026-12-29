@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -66,15 +67,16 @@ func TestCollectVPSOverviewKeepsRatesOnRapidRequests(t *testing.T) {
 		cpu      cpuSample
 		at       time.Time
 		pct      float64
+		hasRate  bool
 		up, down int64
-	}{prevCPU, prevAtCPU, lastCPUPct, lastNetUpBps, lastNetDownBps}
+	}{prevCPU, prevAtCPU, lastCPUPct, hasCPURate, lastNetUpBps, lastNetDownBps}
 	prevCPU = cpuSample{kind: cpuSampleCgroupUsec, total: 42}
 	prevAtCPU = time.Now()
-	lastCPUPct, lastNetUpBps, lastNetDownBps = 12.5, 2048, 4096
+	lastCPUPct, hasCPURate, lastNetUpBps, lastNetDownBps = 12.5, true, 2048, 4096
 	ovMu.Unlock()
 	defer func() {
 		ovMu.Lock()
-		prevCPU, prevAtCPU, lastCPUPct, lastNetUpBps, lastNetDownBps = saved.cpu, saved.at, saved.pct, saved.up, saved.down
+		prevCPU, prevAtCPU, lastCPUPct, hasCPURate, lastNetUpBps, lastNetDownBps = saved.cpu, saved.at, saved.pct, saved.hasRate, saved.up, saved.down
 		ovMu.Unlock()
 	}()
 
@@ -286,5 +288,151 @@ func TestRefreshServiceStatesSkipsUninstalledPlugins(t *testing.T) {
 		if _, ok := got[unit]; ok {
 			t.Errorf("uninstalled %q must not be queried, got %v", unit, got)
 		}
+	}
+}
+
+func TestIsContainerEnvAndCgroupQuota(t *testing.T) {
+	if isContainerEnv(false, false, []byte("PATH=/usr/bin\x00")) {
+		t.Fatal("KVM host must not be classified as container")
+	}
+	if !isContainerEnv(true, false, nil) {
+		t.Fatal("dockerenv must be classified as container")
+	}
+	if !isContainerEnv(false, true, nil) {
+		t.Fatal("cgroup v2 cpu.max must be classified as container")
+	}
+	if !isContainerEnv(false, false, []byte("container=lxc\x00PATH=/usr/bin")) {
+		t.Fatal("container=lxc must be classified as container")
+	}
+
+	if q, ok := parseCgroupCPUMaxCores([]byte("200000 100000\n")); !ok || !approx(q, 2.0) {
+		t.Fatalf("cpu.max 200000/100000: got %.2f ok=%v, want 2.0", q, ok)
+	}
+	if _, ok := parseCgroupCPUMaxCores([]byte("max 100000\n")); ok {
+		t.Fatal("cpu.max max must report no quota")
+	}
+	if q, ok := parseCgroupV1QuotaCores([]byte("150000\n"), []byte("100000\n")); !ok || !approx(q, 1.5) {
+		t.Fatalf("cgroup v1 quota: got %.2f ok=%v, want 1.5", q, ok)
+	}
+}
+
+func TestFormatCPUPctAndMemUsage(t *testing.T) {
+	for _, tc := range []struct {
+		in   float64
+		want string
+	}{
+		{-1, "0.0%"},
+		{0, "0.0%"},
+		{0.13, "0.1%"},
+		{0.26, "0.3%"},
+		{5.06, "5.1%"},
+		{13.26, "13.3%"},
+		{99.96, "100%"},
+		{120, "100%"},
+	} {
+		if got := formatCPUPct(tc.in); got != tc.want {
+			t.Errorf("formatCPUPct(%.2f) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	for _, tc := range []struct {
+		used, total int64
+		want        string
+	}{
+		{256, 488, "256 / 488 MB"},
+		{340, 960, "340 / 960 MB"},
+		{512, 1024, "0.5 / 1.0 GB"},
+		{2542, 64313, "2.5 / 62.8 GB"},
+		{1536 * 1024, 2 * 1024 * 1024, "1.5 / 2.0 TB"},
+	} {
+		if got := formatMemUsage(tc.used, tc.total); got != tc.want {
+			t.Errorf("formatMemUsage(%d, %d) = %q, want %q", tc.used, tc.total, got, tc.want)
+		}
+	}
+}
+
+func TestResolveSiteFlagCodeAutoAdaptation(t *testing.T) {
+	old := cfg
+	defer func() { cfg = old }()
+
+	cases := []struct {
+		name       string
+		cfg        Config
+		wantCode   string
+		wantRegion string
+	}{
+		{
+			name:       "TW brand and host",
+			cfg:        Config{BrandName: "TW-Dev-VPS", SubscribeHost: "tw.example.test"},
+			wantCode:   "TW",
+			wantRegion: "Taiwan, TW",
+		},
+		{
+			name:       "TW emoji in profile title",
+			cfg:        Config{BrandName: "Dev-Server", ProfileTitle: "🇹🇼 | 台湾"},
+			wantCode:   "TW",
+			wantRegion: "Taiwan, TW",
+		},
+		{
+			name:       "DE emoji in node name",
+			cfg:        Config{BrandName: "Dev-Server", Nodes: []Node{{Name: "🇩🇪 | 法兰克福"}}},
+			wantCode:   "DE",
+			wantRegion: "Germany, DE",
+		},
+		{
+			name:       "KR host prefix",
+			cfg:        Config{BrandName: "Node-1", SubscribeHost: "kr-direct.example.test"},
+			wantCode:   "KR",
+			wantRegion: "South Korea, KR",
+		},
+		{
+			name:       "HK ipv6 host prefix",
+			cfg:        Config{BrandName: "Node-2", SubscribeHost: "hk6-direct.example.test"},
+			wantCode:   "HK",
+			wantRegion: "Hong Kong, HK",
+		},
+		{
+			name:       "MY domain vs English My brand",
+			cfg:        Config{BrandName: "My-Server", SubscribeHost: "my.example.test"},
+			wantCode:   "MY",
+			wantRegion: "Malaysia, MY",
+		},
+		{
+			name:       "English My brand stays UN",
+			cfg:        Config{BrandName: "My-Server", SubscribeHost: "app.example.test"},
+			wantCode:   "UN",
+			wantRegion: "Global",
+		},
+		{
+			name:       "All-caps MY brand matches Malaysia",
+			cfg:        Config{BrandName: "MY-VPS", SubscribeHost: "app.example.test"},
+			wantCode:   "MY",
+			wantRegion: "Malaysia, MY",
+		},
+		{
+			name:       "Emoji flag outside built-in SVG table falls back to ISO code badge",
+			cfg:        Config{BrandName: "Ocean-VPS", ProfileTitle: "🇳🇿 | Auckland"},
+			wantCode:   "NZ",
+			wantRegion: "NZ",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg = tc.cfg
+			if got := resolveSiteFlagCode(); got != tc.wantCode {
+				t.Fatalf("resolveSiteFlagCode() = %q, want %q", got, tc.wantCode)
+			}
+			if got := defaultRegionName(); got != tc.wantRegion {
+				t.Fatalf("defaultRegionName() = %q, want %q", got, tc.wantRegion)
+			}
+		})
+	}
+
+	if svg := siteFlagSVG("TW"); !strings.Contains(svg, "#000095") || !strings.Contains(svg, "#FE0000") {
+		t.Fatalf("TW flag SVG missing expected colors: %s", svg)
+	}
+	if svg := siteFlagSVG("NZ"); !strings.Contains(svg, ">NZ<") {
+		t.Fatalf("NZ fallback SVG should render ISO badge, got: %s", svg)
 	}
 }

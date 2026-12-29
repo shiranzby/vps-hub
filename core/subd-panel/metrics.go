@@ -57,6 +57,7 @@ var (
 	prevCPU        cpuSample
 	prevAtCPU      time.Time
 	lastCPUPct     float64
+	hasCPURate     bool
 	prevNet        netSample
 	prevAt         time.Time
 	lastNetUpBps   int64
@@ -81,9 +82,84 @@ type cpuSample struct {
 
 type netSample struct{ up, down uint64 }
 
-// readCPUSample 优先读容器的 cgroup 累计 CPU 时间：LXC 里 /proc/stat 是宿主机的全部核心，
-// 只有 cgroup 都读不到时才退回 /proc/stat。
+// isContainerEnv 判断当前是否运行在容器（LXC/Docker 等）中。
+// KVM/物理机上 /proc/stat 是真实的整机 CPU；容器里 /proc/stat 可能暴露宿主机全部核心，需优先读 cgroup。
+func isContainerEnv(hasDockerEnv, hasCgroupCPUMax bool, pid1Environ []byte) bool {
+	if hasDockerEnv || hasCgroupCPUMax {
+		return true
+	}
+	return strings.Contains(string(pid1Environ), "container=")
+}
+
+func isContainerized() bool {
+	_, dockerErr := os.Stat("/.dockerenv")
+	_, maxErr := os.Stat("/sys/fs/cgroup/cpu.max")
+	envBytes, _ := os.ReadFile("/proc/1/environ")
+	return isContainerEnv(dockerErr == nil, maxErr == nil, envBytes)
+}
+
+// parseCgroupCPUMaxCores 解析 cgroup v2 cpu.max（如 "200000 100000" -> 2.0 核；"max 100000" -> 无配额）。
+func parseCgroupCPUMaxCores(b []byte) (float64, bool) {
+	f := strings.Fields(strings.TrimSpace(string(b)))
+	if len(f) < 2 || f[0] == "max" {
+		return 0, false
+	}
+	quota, qerr := strconv.ParseFloat(f[0], 64)
+	period, perr := strconv.ParseFloat(f[1], 64)
+	if qerr != nil || perr != nil || quota <= 0 || period <= 0 {
+		return 0, false
+	}
+	return quota / period, true
+}
+
+// parseCgroupV1QuotaCores 解析 cgroup v1 cpu.cfs_quota_us / cpu.cfs_period_us。
+func parseCgroupV1QuotaCores(quotaBytes, periodBytes []byte) (float64, bool) {
+	quota, qerr := strconv.ParseFloat(strings.TrimSpace(string(quotaBytes)), 64)
+	period, perr := strconv.ParseFloat(strings.TrimSpace(string(periodBytes)), 64)
+	if qerr != nil || perr != nil || quota <= 0 || period <= 0 {
+		return 0, false
+	}
+	return quota / period, true
+}
+
+// effectiveCPUCores 返回用于归一化 cgroup CPU 时间的有效核数（容器有配额时取配额，不误除宿主机总核数）。
+func effectiveCPUCores() float64 {
+	cores := float64(max(1, runtime.NumCPU()))
+	if b, err := os.ReadFile("/sys/fs/cgroup/cpu.max"); err == nil {
+		if q, ok := parseCgroupCPUMaxCores(b); ok && q < cores {
+			return q
+		}
+	}
+	qb, qerr := os.ReadFile("/sys/fs/cgroup/cpu/cpu.cfs_quota_us")
+	pb, perr := os.ReadFile("/sys/fs/cgroup/cpu/cpu.cfs_period_us")
+	if qerr == nil && perr == nil {
+		if q, ok := parseCgroupV1QuotaCores(qb, pb); ok && q < cores {
+			return q
+		}
+	}
+	return cores
+}
+
+// readCPUSample 在容器中优先读 cgroup 累计 CPU 时间（避免读到宿主机全部核心）；
+// 在 KVM / 独立主机上优先读 /proc/stat（涵盖内核/中断/steal 且口径与 top/vmstat 一致）。
 func readCPUSample() cpuSample {
+	if isContainerized() {
+		if b, err := os.ReadFile("/sys/fs/cgroup/cpu.stat"); err == nil {
+			if s, ok := parseCgroupCPUStat(b); ok {
+				return s
+			}
+		}
+		if b, err := os.ReadFile("/sys/fs/cgroup/cpuacct/cpuacct.usage"); err == nil {
+			if s, ok := parseCgroupCPUAcct(b); ok {
+				return s
+			}
+		}
+	}
+	if b, err := os.ReadFile("/proc/stat"); err == nil {
+		if s, ok := parseProcStatCPU(b); ok {
+			return s
+		}
+	}
 	if b, err := os.ReadFile("/sys/fs/cgroup/cpu.stat"); err == nil {
 		if s, ok := parseCgroupCPUStat(b); ok {
 			return s
@@ -91,11 +167,6 @@ func readCPUSample() cpuSample {
 	}
 	if b, err := os.ReadFile("/sys/fs/cgroup/cpuacct/cpuacct.usage"); err == nil {
 		if s, ok := parseCgroupCPUAcct(b); ok {
-			return s
-		}
-	}
-	if b, err := os.ReadFile("/proc/stat"); err == nil {
-		if s, ok := parseProcStatCPU(b); ok {
 			return s
 		}
 	}
@@ -145,8 +216,8 @@ func parseProcStatCPU(b []byte) (cpuSample, bool) {
 }
 
 // computeCPUPct 用两次同源采样算 CPU 使用率（0..100）。
-// cgroup：CPU 微秒 / 墙钟毫秒，再按核数归一；/proc/stat：非空闲 tick 占总 tick 的比例。
-func computeCPUPct(prev, cur cpuSample, elapsed time.Duration, cores int) (float64, bool) {
+// cgroup：CPU 微秒 / 墙钟毫秒，再按有效核数归一；/proc/stat：非空闲 tick 占总 tick 的比例。
+func computeCPUPct(prev, cur cpuSample, elapsed time.Duration, cores float64) (float64, bool) {
 	if prev.kind == cpuSampleNone || prev.kind != cur.kind || cur.total < prev.total {
 		return 0, false
 	}
@@ -164,9 +235,32 @@ func computeCPUPct(prev, cur cpuSample, elapsed time.Duration, cores int) (float
 		if elapsedMs <= 0 {
 			return 0, false
 		}
-		pct = float64(cur.total-prev.total) / 1000.0 / elapsedMs * 100 / float64(max(1, cores))
+		if cores <= 0 {
+			cores = 1
+		}
+		pct = float64(cur.total-prev.total) / 1000.0 / elapsedMs * 100 / cores
 	}
 	return min(max(pct, 0), 100), true
+}
+
+// formatCPUPct 格式化 CPU 百分比，保留 1 位小数避免多核低负载被四舍五入成 0%。
+func formatCPUPct(pct float64) string {
+	pct = min(max(pct, 0), 100)
+	if pct >= 99.95 {
+		return "100%"
+	}
+	return fmt.Sprintf("%.1f%%", pct)
+}
+
+// formatMemUsage 自动换算内存展示单位：小于 1 GiB 显示 MB，>= 1 GiB 显示 GB，>= 1 TiB 显示 TB。
+func formatMemUsage(usedMB, totalMB int64) string {
+	if totalMB >= 1024*1024 {
+		return fmt.Sprintf("%.1f / %.1f TB", float64(usedMB)/(1024*1024), float64(totalMB)/(1024*1024))
+	}
+	if totalMB >= 1024 {
+		return fmt.Sprintf("%.1f / %.1f GB", float64(usedMB)/1024.0, float64(totalMB)/1024.0)
+	}
+	return fmt.Sprintf("%d / %d MB", usedMB, totalMB)
 }
 
 func readNetSample() netSample {
@@ -405,8 +499,9 @@ func readCPUModel() string {
 // sampleRatesLocked 采一次 CPU 与网卡计数，和上一次求差后更新缓存。调用方持有 ovMu。
 func sampleRatesLocked(now time.Time) {
 	cur := readCPUSample()
-	if pct, ok := computeCPUPct(prevCPU, cur, now.Sub(prevAtCPU), runtime.NumCPU()); ok {
+	if pct, ok := computeCPUPct(prevCPU, cur, now.Sub(prevAtCPU), effectiveCPUCores()); ok {
 		lastCPUPct = pct
+		hasCPURate = true
 	}
 	prevCPU, prevAtCPU = cur, now
 
@@ -424,13 +519,14 @@ func sampleOverviewRates() {
 	sampleRatesLocked(time.Now())
 }
 
-// startOverviewSampler 启动即取基线，2.5 秒后拿到第一个真实差值，之后每 10 秒采一次，
+// startOverviewSampler 启动即取基线，0.5 秒后拿到第一个真实差值，之后每 10 秒采一次，
 // 首页打开时 CPU 与网速已经有值；systemd 服务状态也在这里缓存，页面渲染不再起子进程。
 func startOverviewSampler() {
 	sampleOverviewRates()
+	go refreshAutoRegionFlag()
 	go func() {
 		refreshServiceStates()
-		time.Sleep(2500 * time.Millisecond)
+		time.Sleep(500 * time.Millisecond)
 		sampleOverviewRates()
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
@@ -442,8 +538,8 @@ func startOverviewSampler() {
 }
 
 // collectVPSOverview 采集一次首页指标。
-// CPU 与网速读采样器缓存；距上次采样已过 2 秒（或从未采样）才在这里补采，
-// 窗口太短时 usage_usec 的精度噪声会把 2% 放大成 56%。
+// CPU 与网速读采样器缓存；距上次采样已过 2 秒（或从未拿到差值且已过 300ms）才在这里补采，
+// 窗口太短时 usage_usec 的精度噪声会把低负载放大。
 func collectVPSOverview() vpsOverview {
 	ovMu.Lock()
 	defer ovMu.Unlock()
@@ -458,7 +554,7 @@ func collectVPSOverview() vpsOverview {
 	}
 
 	now := time.Now()
-	if prevCPU.kind == cpuSampleNone || now.Sub(prevAtCPU) >= 2*time.Second {
+	if prevCPU.kind == cpuSampleNone || now.Sub(prevAtCPU) >= 2*time.Second || (!hasCPURate && now.Sub(prevAtCPU) >= 300*time.Millisecond) {
 		sampleRatesLocked(now)
 	}
 	o.CPUPct = lastCPUPct

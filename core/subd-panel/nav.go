@@ -114,6 +114,23 @@ func isActive(href, path string) bool {
 	return path == href || strings.HasPrefix(path, href+"/")
 }
 
+func navItemIconSVG(href string) string {
+	paths := map[string]string{
+		"/":         "M4 4h16v16H4zM4 10h16",
+		"/nps":      "M3 4h7v6H3zM14 14h7v6h-7zM7 10v7h7",
+		"/nas":      "M3 7h18v13H3zM3 7V4h7l3 3",
+		"/speed":    "M4 19V9m5 10V5m5 14v-7m5 7V3",
+		"/agent":    "M3 19h18M5 14l5-6 4 4 6-8",
+		"/hub":      "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+		"/settings": "M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-6 3v4",
+	}
+	p, ok := paths[href]
+	if !ok {
+		p = "M4 4h16v16H4z"
+	}
+	return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="` + p + `"/></svg>`
+}
+
 // renderSidenav 生成 <aside class="sidenav">…</aside>。
 // 核心常驻菜单为「链路看板 (/)」与「账号设置 (/settings)」，其余二级导航由已启用的 PanelPlugin 动态注册注入。
 func renderSidenav(path string, signed bool) string {
@@ -142,6 +159,7 @@ func renderSidenav(path string, signed bool) string {
 				cur = ` aria-current="page"`
 			}
 			b.WriteString(`<a class="nav-item" href="` + it.Href + `"` + cur + `>` +
+				navItemIconSVG(it.Href) +
 				`<span>` + it.Label + `</span>` +
 				`<span class="kbd">` + it.Note + `</span></a>`)
 		}

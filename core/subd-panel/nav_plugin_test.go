@@ -160,3 +160,31 @@ func TestClashMinimalistGroupsAndProfileTitle(t *testing.T) {
 		t.Fatalf("Profile-Title = %q, want %q", got, wantTitle)
 	}
 }
+
+func TestSidenavAlwaysInlineNoFloatingDrawer(t *testing.T) {
+	old := cfg
+	defer func() { cfg = old }()
+	cfg = Config{
+		BrandName:      "TW-Dev-VPS",
+		SubscribeHost:  "tw.example.test",
+		EnabledPlugins: []string{"subd-panel", "sing-box", "latency-probe"},
+	}
+
+	nav := renderSidenav("/", true)
+	if !strings.Contains(nav, "<svg ") {
+		t.Fatalf("expected server-rendered nav icons in sidenav: %s", nav)
+	}
+	if !strings.Contains(nav, "#000095") {
+		t.Fatalf("expected auto-adapted TW flag in sidenav brand: %s", nav)
+	}
+	for _, forbidden := range []string{"mobile-navigation", "showModal", "页面导航"} {
+		if strings.Contains(chartJS, forbidden) {
+			t.Fatalf("dashboard.js must not inject floating modal drawer (%q)", forbidden)
+		}
+	}
+	for _, forbidden := range []string{"#mobile-navigation", ".mobile-menu-toggle", "content:'JP'"} {
+		if strings.Contains(swissCSS, forbidden) {
+			t.Fatalf("swiss.css must not keep floating modal nav or hardcoded JP (%q)", forbidden)
+		}
+	}
+}
